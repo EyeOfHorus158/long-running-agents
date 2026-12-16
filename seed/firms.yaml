@@ -1,0 +1,31 @@
+# Firm configs (SPEC section 5.2), validated by FirmConfig and loaded into the firms table.
+# Two firms on two CMS adapters with different rules, to show how variation is handled.
+firms:
+  - id: firm_alpha
+    name: Alpha Injury Law
+    cms_type: cms_alpha                 # registry name of the CMS adapter (stub today, "clio" later)
+    cms_config: {}                      # env variable names for a real CMS token, never the token
+    config:
+      playbooks: {records_request: medical_records}        # CMS task type -> playbook id
+      approvals:
+        send_message: {provider.request: approve, provider.follow_up: auto}   # "<to>.<kind>"; unlisted keys are auto
+        pay_invoice: approve                                # only "approve" validates
+      capabilities: [pay_invoice, voice_caller, portal]     # optional tools and sub-agents
+      folders: {medical_records: "Medical/{provider_name}/Records"}
+      cadence: {first_follow_up_business_days: 3}
+      identity: {email: records@alpha-injury.test, fax: "+1-555-0100", signature: "Records Team, Alpha Injury Law"}
+      notes_for_agent: "Keep messages short and formal."
+  - id: firm_beta
+    name: Beta Trial Partners
+    cms_type: cms_beta
+    cms_config: {}
+    config:
+      playbooks: {medical_records_request: medical_records}
+      approvals:
+        send_message: {provider.request: auto}
+        pay_invoice: approve
+      capabilities: [voice_caller, portal]                  # payments switched off
+      folders: {medical_records: "Records > Medical > {provider_name}"}
+      cadence: {first_follow_up_business_days: 5}
+      identity: {email: intake@beta-trial.test, fax: "+1-555-0200", signature: "Beta Trial Partners"}
+      notes_for_agent: "Mention the client's date of injury in every request."

@@ -1,0 +1,17 @@
+.env
+.env.*
+.venv/
+__pycache__/
+*.pyc
+
+# Working documents, never pushed
+TASK.md
+DESIGN-FLOW1.md
+PRD-FLOW1.md
+SPEC-FLOW1.md
+CLAUDE.md
+NOTE.md
+BLIND-*.md
+
+# Runtime data
+var/

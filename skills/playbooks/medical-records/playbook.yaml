@@ -1,0 +1,19 @@
+# Playbook config (SPEC section 5.3), validated by PlaybookConfig. The skill folder is named
+# medical-records because Agent Skills names allow only lowercase letters, digits and hyphens;
+# the playbook id stays medical_records.
+id: medical_records
+version: 1
+skill: medical-records
+counterparty: provider                 # provider | client | none; decides whether intake needs a provider
+message_kinds:                         # kind -> recipient and attachment policy
+  request:           {to: provider, attach: release_or_required_form}
+  follow_up:         {to: provider, attach: none, requires_prior: request}
+  signature_request: {to: client,   attach: provider_form}
+required_case_fields: [client_name, client_dob, injury_date, hipaa_release]
+allowed_tools: [send_message, ask_firm, pay_invoice, wait, update_provider, upload_document, update_progress, submit_task]
+allowed_subagents: [voice_caller, portal_submit, portal_check]
+cadence:
+  first_follow_up_business_days: 3
+  follow_up_interval_business_days: 1
+  min_wait_hours: 4
+  max_days: 30                         # null = no cap

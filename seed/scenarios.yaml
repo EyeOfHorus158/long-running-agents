@@ -1,0 +1,32 @@
+# Scenario runs (SPEC section 18): reactive actor rules plus an expect block checked in code.
+# S1 sets the format; S2, S3 and S5 are written at CP6 with the stub world and the runner.
+scenarios:
+  s1_alpha_approval_edit:
+    title: "Firm A: approval with edits, restart at the pause, CMS change, call, records"
+    firm: firm_alpha
+    client: alpha_maria_lopez
+    provider: prov_city
+    cms_task: {type: records_request, title: "Request records from City General Hospital",
+               inputs: {treatment_dates: [{start: 2026-10-04, end: 2026-10-20}]}}
+    restart_at: [first_pause]                # stop and start every client here
+    firm_overrides: {}                       # e.g. {cadence: {follow_up_interval_business_days: 5}}
+    staff:                                   # scripted in demo.py; typed by a person in the UI
+      - {on: approval, nth: 1, after: 2h, reply: "Fine, but also ask for the itemised billing records."}
+    cms_rules:
+      - {on: approval, nth: 1, do: patch_task, set: {treatment_end: 2026-10-27}}
+    provider_rules:                          # on: request | follow_up | call | portal_submit | portal_check | payment
+      - {on: request, after: 6bd, do: email, subject: "Records {ref}", attach: [records_lopez_city.pdf]}
+      - {on: call, answer: {reached: true, request_received: true, status: in_progress, quoted_date: +3bd}}
+    expect:
+      hard:
+        status: submitted
+        outcome: {status: records_uploaded, gaps: []}
+        events: {thread_posted.approval: ">=1", reply_classified: ">=1", document_uploaded: 1}
+        forbid: [payment_made]
+        outbox:
+          - {kind: request, channel: email, count: 1, body_contains: ["itemised"], attachments_contain: ["hipaa_release"]}
+        uploads: [{folder_path: "Medical/City General Hospital/Records"}]
+      soft:
+        events: {call_placed: "0..2", thread_posted.status: ">=1"}
+        max_wakes: 10
+        within_days: 20

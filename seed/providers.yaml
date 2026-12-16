@@ -1,0 +1,71 @@
+# The shared provider directory (SPEC section 5.4), loaded into the providers table.
+# No client data here. cms_refs maps each firm's own CMS provider value to our provider id.
+# All addresses are synthetic (.test domains, 555 numbers).
+providers:
+  - id: prov_city
+    name: City General Hospital
+    email: records@citygeneral.test
+    fax: "+1-555-0301"
+    phone: "+1-555-0300"
+    portal_url: null
+    preferred_channel: email
+    required_form: null
+    fee_policy: {}
+    payment_ref: null
+    portal_map: null
+    cms_refs: {firm_alpha: "City General Hospital", firm_beta: "CGH-001"}
+
+  - id: prov_riverside
+    name: Riverside Orthopedics
+    email: records@riverside-ortho.test
+    fax: "+1-555-0311"
+    phone: "+1-555-0310"
+    portal_url: null
+    preferred_channel: email
+    required_form: null
+    fee_policy: {prepay_required: true, typical_amount: "25.00"}
+    payment_ref: gw_riverside_01
+    portal_map: null
+    cms_refs: {firm_alpha: "Riverside Orthopedics", firm_beta: "RIV-ORTHO"}
+
+  - id: prov_lakeside
+    name: Lakeside Chiropractic
+    email: frontdesk@lakeside-chiro.test
+    fax: null
+    phone: "+1-555-0320"
+    portal_url: null
+    preferred_channel: email
+    required_form: null                 # learned in S3: LC-AUTH-1
+    fee_policy: {}
+    payment_ref: null
+    portal_map: null
+    cms_refs: {firm_alpha: "Lakeside Chiropractic", firm_beta: "LAKE-CHIRO"}
+
+  - id: prov_northside
+    name: Northside Imaging
+    email: null
+    fax: "+1-555-0331"
+    phone: "+1-555-0330"
+    portal_url: null
+    preferred_channel: fax
+    required_form: null
+    fee_policy: {}
+    payment_ref: null
+    portal_map: null
+    cms_refs: {firm_alpha: "Northside Imaging", firm_beta: "NORTH-IMG"}
+
+  - id: prov_valley
+    name: Valley Imaging Center
+    email: records@valley-imaging.test
+    fax: null
+    phone: "+1-555-0340"
+    portal_url: "http://127.0.0.1:8000/portal/prov_valley"
+    preferred_channel: portal
+    required_form: null
+    fee_policy: {}
+    payment_ref: gw_valley_01
+    portal_map:
+      request_form_url: "http://127.0.0.1:8000/portal/prov_valley/request"
+      status_url: "http://127.0.0.1:8000/portal/prov_valley/status"
+      notes: ["Search requests by the reference code in the request notes field."]
+    cms_refs: {firm_alpha: "Valley Imaging Center", firm_beta: "VALLEY-IMG"}
