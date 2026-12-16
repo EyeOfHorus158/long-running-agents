@@ -34,8 +34,13 @@ class PortalResult(StrictModel):
 
 @dataclass(frozen=True, slots=True)
 class RunState:
-    """A thread's state as read by `agents.case_agent.run_state` from the checkpointer."""
+    """A thread's state as read by `agents.case_agent.run_state` from the checkpointer.
+
+    `pinned_skills` names the skills already pinned on the thread, so a wake pins the playbook
+    skill only when it is absent (Spike 0 e).
+    """
 
     kind: Literal["fresh", "paused", "midstep"]
     interrupt_id: str | None
     interrupt_value: dict[str, Any] | None
+    pinned_skills: frozenset[str] = frozenset()

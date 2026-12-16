@@ -33,6 +33,20 @@ def brief_mtime(data_dir: Path, client_id: str, task_id: str) -> float | None:
     ...
 
 
+def read_briefs(data_dir: Path, client_id: str, task_id: str) -> tuple[str, str]:
+    """Read both brief files for the wake message's BRIEFS block (Spike 0 d).
+
+    Args:
+        data_dir: the data directory (`var`).
+        client_id: the client.
+        task_id: the task.
+
+    Returns:
+        tuple[str, str]: (client brief text, task brief text); a missing file reads as "".
+    """
+    ...
+
+
 def initial_briefs(client_name: str, task_title: str, reference_code: str) -> tuple[str, str]:
     """Return the starting text of the client brief and the task brief, written by `tasks.create`.
 

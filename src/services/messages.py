@@ -31,16 +31,18 @@ async def send(ctx: TaskContext, draft: OutboundDraft) -> SendReceipt:
     ...
 
 
-async def place_call(ctx: TaskContext, goal: str, questions: list[str]) -> CallTranscript:
+async def place_call(ctx: TaskContext, goal: str, questions: list[str], tool_call_id: str) -> CallTranscript:
     """Call the provider's directory phone for the voice sub-agent, and save the transcript.
 
     Re-checks the CMS (task open, same provider). Writes `call_placed` with the transcript path
-    under `var/calls/`. Key: `call:<task>:<wake_id>:<n>`.
+    under `var/calls/`. Key: `call:<task>:<tool_call_id>`, which stays the same when a crashed
+    call is run again on continue, where `wake_id` does not (Spike 0 f).
 
     Args:
         ctx: the wake's context.
         goal: what the call should achieve.
         questions: the questions to ask.
+        tool_call_id: `runtime.tool_call_id` of the `place_call` invocation.
 
     Returns:
         CallTranscript: the call result.

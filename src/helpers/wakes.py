@@ -14,7 +14,8 @@ def plan_wake(
 
     Order: CMS task closed; deadline passed; paused without a matching pause post; paused with a
     stored classification; paused with a staff reply after the post; paused with reminders left
-    (else idle); mid-step; otherwise invoke.
+    (else idle); mid-step; otherwise invoke. A paused thread never gets `INVOKE`: a new message on
+    a paused thread silently drops the paused action (Spike 0 b).
 
     Args:
         task: the task row.

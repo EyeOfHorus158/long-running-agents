@@ -158,3 +158,6 @@ class WakeInputs:
     subagents: list[str]
     approval_notes: list[str]
     brief_path: str
+    client_brief: str
+    task_brief: str
+    """Both briefs, read from disk at each wake: `memory=` caches them per thread (Spike 0 d)."""
