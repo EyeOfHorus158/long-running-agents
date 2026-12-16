@@ -3,9 +3,10 @@ a playbook renders (SPEC section 7.5). Use-case models live in each playbook mod
 """
 
 from dataclasses import dataclass
-from typing import Literal
+from datetime import date
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, model_validator
 
 from src.models.cases import Case, ClientRecord
 from src.models.common import StrictModel
@@ -24,10 +25,10 @@ class MessageKind(StrictModel):
 class Cadence(StrictModel):
     """Timing defaults; a firm's `CadenceOverrides` replace them key by key."""
 
-    first_follow_up_business_days: int
-    follow_up_interval_business_days: int
-    min_wait_hours: float
-    max_days: int | None
+    first_follow_up_business_days: Annotated[int, Field(ge=1)]
+    follow_up_interval_business_days: Annotated[int, Field(ge=1)]
+    min_wait_hours: Annotated[float, Field(ge=0)]
+    max_days: Annotated[int, Field(ge=1)] | None
 
 
 class PlaybookConfig(StrictModel):
@@ -43,18 +44,31 @@ class PlaybookConfig(StrictModel):
     allowed_subagents: list[str]
     cadence: Cadence
 
+    @model_validator(mode="after")
+    def _priors_declared(self) -> Self:
+        undeclared = {k.requires_prior for k in self.message_kinds.values() if k.requires_prior} - set(
+            self.message_kinds
+        )
+        if undeclared:
+            raise ValueError(f"requires_prior names undeclared kinds: {sorted(undeclared)}")
+        return self
+
     @property
     def approval_keys(self) -> set[str]:
         """The approval keys this playbook declares, `"<to>.<kind>"` for each message kind."""
-        ...
+        return {f"{kind.to}.{name}" for name, kind in self.message_kinds.items()}
 
 
 @dataclass(frozen=True, slots=True)
 class CaseFacts:
-    """What a playbook reads to render its CASE block and find missing prerequisites."""
+    """What a playbook reads to render its CASE block and find missing prerequisites.
+
+    `today` is the platform clock's date, used to judge whether the release is valid.
+    """
 
     client: ClientRecord
     case: Case
     provider: Provider | None
     task: Task
     inputs: BaseModel
+    today: date

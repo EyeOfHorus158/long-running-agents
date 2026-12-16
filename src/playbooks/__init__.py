@@ -22,4 +22,7 @@ def get_playbook(playbook_id: str) -> Playbook:
     Raises:
         KeyError: when no playbook has this id; firm configs are checked against the registry at seed time.
     """
-    ...
+    try:
+        return PLAYBOOKS[playbook_id]
+    except KeyError:
+        raise KeyError(f"no playbook {playbook_id!r}; registered: {sorted(PLAYBOOKS)}") from None

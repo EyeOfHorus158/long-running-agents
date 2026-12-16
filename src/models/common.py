@@ -1,8 +1,9 @@
 """Building blocks shared by the other model modules."""
 
 from datetime import date
+from typing import Self
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 
 class StrictModel(BaseModel):
@@ -12,7 +13,17 @@ class StrictModel(BaseModel):
 
 
 class DateRange(StrictModel):
-    """An inclusive range of calendar days; `start <= end` is validated at CP3."""
+    """An inclusive range of calendar days."""
 
     start: date
     end: date
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        if self.start > self.end:
+            raise ValueError(f"date range starts after it ends: {self.start} > {self.end}")
+        return self
+
+    def label(self) -> str:
+        """Render as "2026-10-04..2026-10-27", the form the wake message uses."""
+        return f"{self.start.isoformat()}..{self.end.isoformat()}"

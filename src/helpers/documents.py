@@ -4,7 +4,7 @@ PDF text extraction is CPU work, so services call `extract_text` through `asynci
 Only labelled text PDFs are parsed; scanned or unlabelled files yield no record and fail closed.
 """
 
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from src.models.cases import ClientRecord
@@ -68,6 +68,9 @@ def identity_mismatches(record: ExtractedRecord, client: ClientRecord) -> list[s
 def coverage(dates: list[date], treatment: list[DateRange]) -> tuple[list[DateRange], list[DateRange]]:
     """Split the treatment ranges into covered and missing spans, by dates of service found.
 
+    Visits are not daily, so a range counts as covered from its first to its last date of service;
+    the days before the first and after the last are gaps, and a range with no visit is all gap.
+
     Args:
         dates: dates of service across every identity-matched record of the task.
         treatment: the task's current treatment dates.
@@ -75,4 +78,16 @@ def coverage(dates: list[date], treatment: list[DateRange]) -> tuple[list[DateRa
     Returns:
         tuple[list[DateRange], list[DateRange]]: (covered, gaps).
     """
-    ...
+    covered: list[DateRange] = []
+    gaps: list[DateRange] = []
+    for span in treatment:
+        inside = sorted(d for d in dates if span.start <= d <= span.end)
+        if not inside:
+            gaps.append(span)
+            continue
+        covered.append(DateRange(start=inside[0], end=inside[-1]))
+        if inside[0] > span.start:
+            gaps.append(DateRange(start=span.start, end=inside[0] - timedelta(days=1)))
+        if inside[-1] < span.end:
+            gaps.append(DateRange(start=inside[-1] + timedelta(days=1), end=span.end))
+    return covered, gaps

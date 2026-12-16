@@ -1,12 +1,15 @@
 """The event log: the worker's queue, the audit trail and the UI timeline in one table.
 
-The list of event types is closed (decision 43). Payloads are plain dicts, except the typed
-payloads below that code reads back.
+The list of event types is closed (decision 43). Payloads are stored as JSON. The typed payloads
+below are the ones code reads back; the rest are plain dicts.
 """
 
 from datetime import datetime
+from decimal import Decimal
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Any, Literal, Self
+
+from pydantic import model_validator
 
 from src.models.common import StrictModel
 
@@ -104,3 +107,54 @@ class ReplyClassification(StrictModel):
     body: str | None = None
     message: str | None = None
     clarification: str | None = None
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        if self.clear and self.decision is None:
+            raise ValueError("a clear reply needs a decision")
+        if not self.clear and not self.clarification:
+            raise ValueError("an unclear reply needs a clarifying question")
+        if self.decision == "edit" and not (self.subject or self.body):
+            raise ValueError("an edit needs a new subject or body")
+        return self
+
+
+class MessageSent(StrictModel):
+    """Payload of `message_sent`: what actually went out, as executed (after any staff edit)."""
+
+    kind: str
+    channel: Literal["email", "fax"]
+    recipient: str
+    recipient_name: str
+    subject: str
+    attachments: list[str]
+    message_id: str
+    thread_id: str | None
+    idempotency_key: str
+
+
+class CallPlaced(StrictModel):
+    """Payload of `call_placed`; the transcript itself is a file under `var/calls/`."""
+
+    call_id: str
+    phone: str
+    answered: bool
+    transcript_path: str
+    duration_seconds: int
+
+
+class PaymentMade(StrictModel):
+    """Payload of `payment_made`."""
+
+    invoice_ref: str
+    amount: Decimal
+    charge_id: str
+
+
+class DocumentUploaded(StrictModel):
+    """Payload of `document_uploaded`."""
+
+    doc_id: str
+    filename: str
+    folder_path: str
+    cms_document_id: str

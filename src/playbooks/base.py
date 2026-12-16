@@ -9,6 +9,7 @@ from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import ClassVar
 
+import yaml
 from pydantic import BaseModel
 
 from src.models.cms import CmsTaskRecord
@@ -17,7 +18,7 @@ from src.models.events import Event
 from src.models.playbooks import CaseFacts, PlaybookConfig
 from src.models.tasks import Task
 
-PLAYBOOKS_DIR = Path("skills/playbooks")
+PLAYBOOKS_DIR = Path(__file__).resolve().parents[2] / "skills" / "playbooks"
 
 
 def load_config(skill: str) -> PlaybookConfig:
@@ -28,8 +29,15 @@ def load_config(skill: str) -> PlaybookConfig:
 
     Returns:
         PlaybookConfig: the validated config; an invalid file fails at startup.
+
+    Raises:
+        ValueError: when the file's `skill` does not name its own folder.
     """
-    ...
+    raw = yaml.safe_load((PLAYBOOKS_DIR / skill / "playbook.yaml").read_text(encoding="utf-8"))
+    config = PlaybookConfig.model_validate(raw)
+    if config.skill != skill:
+        raise ValueError(f"playbook.yaml in {skill}/ says skill={config.skill!r}")
+    return config
 
 
 class Playbook(ABC):

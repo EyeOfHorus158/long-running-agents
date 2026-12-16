@@ -4,9 +4,14 @@ Cross-checks against the playbook registry (approval keys, playbook ids) run in 
 since models may not import the registry.
 """
 
+import re
 from typing import Literal
 
+from pydantic import field_validator
+
 from src.models.common import StrictModel
+
+APPROVAL_KEY = re.compile(r"^(provider|client)\.[a-z][a-z_]*$")
 
 ApprovalMode = Literal["approve", "auto"]
 
@@ -19,6 +24,14 @@ class ApprovalRules(StrictModel):
 
     send_message: dict[str, ApprovalMode] = {}
     pay_invoice: Literal["approve"] = "approve"
+
+    @field_validator("send_message")
+    @classmethod
+    def _keys_shaped(cls, value: dict[str, ApprovalMode]) -> dict[str, ApprovalMode]:
+        bad = [key for key in value if not APPROVAL_KEY.match(key)]
+        if bad:
+            raise ValueError(f'approval keys must look like "provider.request": {bad}')
+        return value
 
 
 class FirmIdentity(StrictModel):

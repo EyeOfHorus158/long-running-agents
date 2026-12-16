@@ -1,21 +1,35 @@
 """The FastAPI app: lifespan, request-id and CORS middleware, and every router.
 
-Logging and telemetry are set up at import, before any client starts. The lifespan starts the
-clients in order (`clients.lifecycle`), then the worker when `RUN_WORKER` is set, and stops them in
+Logging and telemetry are set up at import, before any client starts. The lifespan refuses to start
+without `ANTHROPIC_API_KEY`, starts the clients in order (`clients.lifecycle`) and stops them in
 reverse, flushing telemetry last. CORS allows only the Streamlit origin (A20).
 
 Run from the repository root: `uv run uvicorn src.main:app`.
 """
 
+import logging
+import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+
+from integrations import cms_routes, portal
+from src.clients.lifecycle import start_clients, stop_clients
+from src.config.logger import request_id_var, setup_logging
+from src.config.settings import get_settings
+from src.config.telemetry import setup_telemetry, shutdown_telemetry
+from src.controllers import router
+
+setup_logging(get_settings().log_level)
+setup_telemetry(get_settings())
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Start the clients and the worker; on exit, stop the worker, the clients and telemetry.
+    """Start the clients; on exit, stop them and flush telemetry.
 
     The started clients are kept on `app.state.clients` for `GET /health`.
 
@@ -24,12 +38,23 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     Yields:
         None: while the app serves requests.
+
+    Raises:
+        RuntimeError: when `ANTHROPIC_API_KEY` is not set (decision 66).
     """
-    ...
+    if get_settings().anthropic_api_key is None:
+        raise RuntimeError("ANTHROPIC_API_KEY is not set; add it to .env")
+    app.state.clients = await start_clients(app)
+    try:
+        yield
+    finally:
+        await stop_clients(app.state.clients)
+        shutdown_telemetry()
 
 
 async def request_id_middleware(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
-    """Tag the request with an id (from `X-Request-ID` or new), log it, and echo it on the response.
+    """Tag the request with an id (from `X-Request-ID` or new) for every log line it causes, log it
+    at debug level, and echo the id on the response.
 
     Args:
         request: the incoming request.
@@ -38,7 +63,15 @@ async def request_id_middleware(request: Request, call_next: Callable[[Request],
     Returns:
         Response: the response, with `X-Request-ID` set.
     """
-    ...
+    request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:12]
+    token = request_id_var.set(request_id)
+    try:
+        response = await call_next(request)
+        logger.debug("%s %s -> %d", request.method, request.url.path, response.status_code)
+    finally:
+        request_id_var.reset(token)
+    response.headers["X-Request-ID"] = request_id
+    return response
 
 
 def create_app() -> FastAPI:
@@ -48,7 +81,15 @@ def create_app() -> FastAPI:
     Returns:
         FastAPI: the app.
     """
-    ...
+    app = FastAPI(title="HelloCounsel Flow 1", lifespan=lifespan)
+    app.add_middleware(
+        CORSMiddleware, allow_origins=[get_settings().ui_origin], allow_methods=["*"], allow_headers=["*"]
+    )
+    app.middleware("http")(request_id_middleware)
+    app.include_router(router)
+    app.include_router(cms_routes.router)
+    app.include_router(portal.router)
+    return app
 
 
 app = create_app()

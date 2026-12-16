@@ -1,9 +1,11 @@
 """Deciding what a wake does, and rendering the one-line digest posted after it."""
 
+from collections.abc import Callable
 from datetime import datetime
+from typing import Any
 
 from src.models.agents import RunState
-from src.models.events import Event
+from src.models.events import CallPlaced, DocumentUploaded, Event, EventType, MessageSent, PaymentMade
 from src.models.tasks import Task, WakeAction
 
 
@@ -42,3 +44,46 @@ def render_digest(lines: list[str], next_wake: datetime | None) -> str | None:
         str | None: the post text, or None when there is nothing to post.
     """
     ...
+
+
+def _message_line(payload: dict[str, Any]) -> str:
+    m = MessageSent.model_validate(payload)
+    attached = f", attached {', '.join(m.attachments)}" if m.attachments else ""
+    return f"Sent {m.kind.replace('_', ' ')} by {m.channel} to {m.recipient_name} ({m.recipient}){attached}"
+
+
+def _call_line(payload: dict[str, Any]) -> str:
+    call = CallPlaced.model_validate(payload)
+    return f"Called {call.phone}: {'answered' if call.answered else 'no answer'}"
+
+
+def _payment_line(payload: dict[str, Any]) -> str:
+    pay = PaymentMade.model_validate(payload)
+    return f"Paid {pay.amount} on invoice {pay.invoice_ref}"
+
+
+def _upload_line(payload: dict[str, Any]) -> str:
+    upload = DocumentUploaded.model_validate(payload)
+    return f"Uploaded {upload.filename} to {upload.folder_path}"
+
+
+OUT_EVENT_LINES: dict[EventType, Callable[[dict[str, Any]], str]] = {
+    EventType.MESSAGE_SENT: _message_line,
+    EventType.CALL_PLACED: _call_line,
+    EventType.PAYMENT_MADE: _payment_line,
+    EventType.DOCUMENT_UPLOADED: _upload_line,
+}
+
+
+def describe_out_event(event: Event) -> str | None:
+    """Describe one outbound event for a digest, the same way for every playbook.
+
+    Args:
+        event: an event the wake wrote.
+
+    Returns:
+        str | None: a short clause such as "Paid 25.00 on invoice INV-2207", or None for event
+        types a digest does not mention (thread posts, internal events).
+    """
+    render = OUT_EVENT_LINES.get(event.type)
+    return render(event.payload) if render else None

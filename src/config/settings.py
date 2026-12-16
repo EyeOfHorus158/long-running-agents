@@ -28,7 +28,8 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    anthropic_api_key: SecretStr
+    anthropic_api_key: SecretStr | None = None
+    """Required by the API server (checked in the lifespan), not by the UI or scripts (decision 66)."""
     main_model: str = "anthropic:claude-sonnet-5-5"
     subagent_model: str = "anthropic:claude-haiku-5-5"
     classifier_model: str = "anthropic:claude-sonnet-5-5"
@@ -65,4 +66,4 @@ def get_settings() -> Settings:
     Returns:
         Settings: the validated settings; a missing required value fails at startup.
     """
-    ...
+    return Settings()

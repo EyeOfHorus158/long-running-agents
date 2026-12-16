@@ -17,7 +17,8 @@ class ManagedClient(ABC):
     """A resource with an explicit start, stop and health check.
 
     `startup` may be called again after `shutdown`, which is how the scenario runner restarts
-    every client at a pause. Accessors on subclasses raise `RuntimeError` before startup.
+    every client at a pause. Accessors on subclasses call `_require_ready` and so raise
+    `RuntimeError` before startup.
     """
 
     name: ClassVar[str]
@@ -46,3 +47,12 @@ class ManagedClient(ABC):
     def ready(self) -> bool:
         """Whether `startup` has completed and `shutdown` has not run since."""
         return self._ready
+
+    def _require_ready(self) -> None:
+        """Refuse use before startup or after shutdown.
+
+        Raises:
+            RuntimeError: when the client is not started.
+        """
+        if not self._ready:
+            raise RuntimeError(f"{self.name} client used before startup")

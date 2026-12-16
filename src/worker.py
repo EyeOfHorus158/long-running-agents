@@ -8,6 +8,8 @@ anything. `advance_to` moves simulated time one event at a time, so nothing due 
 import asyncio
 from datetime import datetime
 
+_last_tick: datetime | None = None
+
 
 async def run_worker(stop: asyncio.Event) -> None:
     """Loop every `WORKER_INTERVAL_SECONDS` until `stop` is set.
@@ -51,4 +53,4 @@ def last_tick_at() -> datetime | None:
     Returns:
         datetime | None: the time of the last step, or None before the first.
     """
-    ...
+    return _last_tick

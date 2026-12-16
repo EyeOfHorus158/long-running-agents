@@ -1,6 +1,9 @@
 """The firm's client and case, replicated from the CMS with a version stamp (decisions 20, 21)."""
 
 from datetime import date, datetime
+from typing import Self
+
+from pydantic import model_validator
 
 from src.models.common import StrictModel
 
@@ -11,6 +14,16 @@ class HipaaRelease(StrictModel):
     doc_ref: str
     signed_at: date
     expires_at: date | None
+
+    @model_validator(mode="after")
+    def _expires_after_signing(self) -> Self:
+        if self.expires_at is not None and self.expires_at < self.signed_at:
+            raise ValueError(f"release expires ({self.expires_at}) before it was signed ({self.signed_at})")
+        return self
+
+    def valid_on(self, day: date) -> bool:
+        """Whether the release is signed and not expired on `day`."""
+        return self.signed_at <= day and (self.expires_at is None or day <= self.expires_at)
 
 
 class ClientRecord(StrictModel):

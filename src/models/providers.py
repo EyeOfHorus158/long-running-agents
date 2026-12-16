@@ -4,7 +4,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import StringConstraints
+from pydantic import Field, StringConstraints
 
 from src.models.common import StrictModel
 
@@ -17,7 +17,7 @@ class FeePolicy(StrictModel):
     """What the provider charges, as far as anyone has learned."""
 
     prepay_required: bool = False
-    typical_amount: Decimal | None = None
+    typical_amount: Annotated[Decimal, Field(ge=0)] | None = None
 
 
 class PortalMap(StrictModel):
