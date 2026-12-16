@@ -113,9 +113,12 @@ class Clock(ManagedClient):
     def _load(self) -> tuple[datetime, datetime | None] | None:
         if not self._path.exists():
             return None
-        data = json.loads(self._path.read_text(encoding="utf-8"))
-        target = data.get("target")
-        return datetime.fromisoformat(data["now"]), datetime.fromisoformat(target) if target else None
+        try:
+            data = json.loads(self._path.read_text(encoding="utf-8"))
+            target = data.get("target")
+            return datetime.fromisoformat(data["now"]), datetime.fromisoformat(target) if target else None
+        except (ValueError, KeyError, TypeError) as exc:
+            raise RuntimeError(f"cannot read the simulated clock from {self._path}: {exc}") from exc
 
     async def _persist(self) -> None:
         data = {

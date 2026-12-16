@@ -30,7 +30,9 @@ dependencies = [
 [dependency-groups]
 dev = [
     "fpdf2>=2.9.0,<3.0",
+    "mypy>=1.20,<2.0",
     "ruff>=0.17.7,<1.0",
+    "types-pyyaml>=6.0,<7.0",
 ]
 
 [tool.uv]
@@ -41,7 +43,20 @@ target-version = "py312"
 line-length = 120
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM", "ASYNC"]
+select = ["E", "F", "I", "UP", "B", "SIM", "ASYNC", "ANN"]
+ignore = ["ANN401"]  # JSON payloads and kwargs are legitimately Any
 
 [tool.ruff.lint.isort]
 known-first-party = ["src", "integrations"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+files = ["src", "integrations"]
+# Skeleton functions for later checkpoints have `...` bodies; re-enable once every body is built.
+disable_error_code = ["empty-body"]
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true

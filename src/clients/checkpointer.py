@@ -56,7 +56,8 @@ class Checkpointer(ManagedClient):
     def saver(self) -> AsyncSqliteSaver:
         """The saver passed to `create_deep_agent(checkpointer=...)`."""
         self._require_ready()
-        assert self._saver is not None
+        if self._saver is None:
+            raise RuntimeError("checkpointer has no saver; startup() did not complete")
         return self._saver
 
 

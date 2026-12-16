@@ -7,14 +7,17 @@ lock. No integration or model call may run inside a transaction.
 """
 
 import asyncio
+import json
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
+from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
 from typing import Any, TypeVar
 
 import aiosqlite
+from pydantic_core import to_jsonable_python
 
 from src.clients.base import HealthStatus, ManagedClient
 from src.config.settings import get_settings
@@ -41,10 +44,14 @@ class Database(ManagedClient):
         settings = get_settings()
         settings.data_dir.mkdir(parents=True, exist_ok=True)
         conn = await aiosqlite.connect(settings.data_dir / "platform.db", isolation_level=None)
-        conn.row_factory = aiosqlite.Row
-        await conn.execute("PRAGMA foreign_keys = ON")
-        await conn.execute("PRAGMA journal_mode = WAL")
-        await conn.executescript(await asyncio.to_thread(SCHEMA_PATH.read_text, encoding="utf-8"))
+        try:
+            conn.row_factory = aiosqlite.Row
+            await conn.execute("PRAGMA foreign_keys = ON")
+            await conn.execute("PRAGMA journal_mode = WAL")
+            await conn.executescript(await asyncio.to_thread(SCHEMA_PATH.read_text, encoding="utf-8"))
+        except BaseException:
+            await conn.close()
+            raise
         self._conn = conn
         self._lock = asyncio.Lock()
         self._ready = True
@@ -71,7 +78,8 @@ class Database(ManagedClient):
     async def transaction(self) -> AsyncIterator[aiosqlite.Connection]:
         """Open a transaction, or join the one already open in this task.
 
-        Commits when the outermost block exits cleanly and rolls back on any exception.
+        Commits when the outermost block exits cleanly and rolls back on any exception, including a
+        failed commit, so the connection never stays inside a dead transaction.
 
         Yields:
             aiosqlite.Connection: the shared connection.
@@ -82,14 +90,15 @@ class Database(ManagedClient):
             return
         async with self._lock:
             token = _tx_owner.set(asyncio.current_task())
-            await conn.execute("BEGIN IMMEDIATE")
             try:
-                yield conn
-            except BaseException:
-                await conn.execute("ROLLBACK")
-                raise
-            else:
-                await conn.execute("COMMIT")
+                await conn.execute("BEGIN IMMEDIATE")
+                try:
+                    yield conn
+                    await conn.execute("COMMIT")
+                except BaseException:
+                    if conn.in_transaction:
+                        await conn.execute("ROLLBACK")
+                    raise
             finally:
                 _tx_owner.reset(token)
 
@@ -148,7 +157,8 @@ class Database(ManagedClient):
 
     def _connection(self) -> aiosqlite.Connection:
         self._require_ready()
-        assert self._conn is not None
+        if self._conn is None:
+            raise RuntimeError("database has no connection; startup() did not complete")
         return self._conn
 
     def _owns_transaction(self) -> bool:
@@ -161,6 +171,21 @@ class Database(ManagedClient):
             return await fn(conn)
         async with self._lock:
             return await fn(conn)
+
+
+def to_db_time(moment: datetime | None) -> str | None:
+    """Store a time as fixed-width ISO 8601 UTC text, so text comparison in SQL orders correctly."""
+    return moment.astimezone(UTC).isoformat(timespec="microseconds") if moment else None
+
+
+def from_db_time(text: str | None) -> datetime | None:
+    """Read a time written by `to_db_time` back as a timezone-aware datetime."""
+    return datetime.fromisoformat(text) if text else None
+
+
+def to_json(value: Any) -> str:
+    """Serialise a model, dict or list for a JSON column."""
+    return json.dumps(to_jsonable_python(value))
 
 
 @cache

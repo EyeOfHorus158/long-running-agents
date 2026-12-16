@@ -2,18 +2,23 @@
 
 Start order: Clock, Database, `seed_platform`, Checkpointer, Integrations, Browser, then
 `register_profiles`. Stop order is the reverse. Telemetry is set up at import of `src.main` and
-flushed last, after this module's `stop_clients`. The clients start here as their checkpoints land.
+flushed last, after this module's `stop_clients`. Once the integrations are up, the stub CMS is
+seeded from `seed/clients.yaml` (stub world only; a real CMS already holds its clients).
 """
 
 import logging
 from pathlib import Path
 
+import httpx
 from fastapi import FastAPI
 
+from integrations.scenarios import seed_cms
 from src.clients.base import HealthStatus, ManagedClient
 from src.clients.checkpointer import get_checkpointer
 from src.clients.clock import get_clock
 from src.clients.database import get_database
+from src.clients.integrations import get_integrations
+from src.services.firms import list_firms
 from src.services.seed import seed_platform
 
 logger = logging.getLogger(__name__)
@@ -41,11 +46,28 @@ async def start_clients(app: FastAPI) -> list[ManagedClient]:
         checkpointer = get_checkpointer()
         await checkpointer.startup()
         started.append(checkpointer)
+        started.append(await _start_integrations(app))
     except BaseException:
         await stop_clients(started)
         raise
     logger.info("clients started: %s", ", ".join(c.name for c in started))
     return started
+
+
+async def _start_integrations(app: FastAPI) -> ManagedClient:
+    """Start the integrations bundle, expose it to the stub routes, and seed the stub CMS."""
+    integrations = get_integrations()
+    http = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://platform.local")
+    integrations.configure(http=http, firms=await list_firms())
+    try:
+        await integrations.startup()
+        app.state.integrations = integrations.bundle
+        loaded = await seed_cms(integrations.bundle.cms, SEED_DIR / "clients.yaml", SEED_DIR / "documents")
+    except BaseException:
+        await integrations.shutdown()
+        raise
+    logger.info("stub CMS holds %d clients", loaded)
+    return integrations
 
 
 async def stop_clients(clients: list[ManagedClient]) -> None:

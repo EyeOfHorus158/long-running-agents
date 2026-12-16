@@ -1,8 +1,16 @@
 """Business-day arithmetic and the wake clamp (A16: Monday to Friday, UTC, no holidays)."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
+from src.config.settings import REMINDER_BUSINESS_DAYS
+from src.models.firms import CadenceOverrides
 from src.models.playbooks import Cadence
+
+
+def _to_weekday(moment: datetime) -> datetime:
+    while moment.weekday() >= 5:
+        moment += timedelta(days=1)
+    return moment
 
 
 def add_business_days(start: datetime, days: int) -> datetime:
@@ -15,7 +23,10 @@ def add_business_days(start: datetime, days: int) -> datetime:
     Returns:
         datetime: the resulting time.
     """
-    ...
+    moment = _to_weekday(start)
+    for _ in range(days):
+        moment = _to_weekday(moment + timedelta(days=1))
+    return moment
 
 
 def business_days_between(start: datetime, end: datetime) -> int:
@@ -28,7 +39,24 @@ def business_days_between(start: datetime, end: datetime) -> int:
     Returns:
         int: whole business days, zero when `end` is not later.
     """
-    ...
+    count, day = 0, start.date()
+    while day < end.date():
+        day += timedelta(days=1)
+        count += day.weekday() < 5
+    return count
+
+
+def merge_cadence(cadence: Cadence, overrides: CadenceOverrides) -> Cadence:
+    """Apply a firm's cadence overrides to the playbook defaults, key by key.
+
+    Args:
+        cadence: the playbook's cadence.
+        overrides: the firm's overrides; unset keys keep the playbook value.
+
+    Returns:
+        Cadence: the effective cadence.
+    """
+    return cadence.model_copy(update=overrides.model_dump(exclude_none=True))
 
 
 def clamp_wake(requested: datetime, now: datetime, cadence: Cadence, deadline: datetime | None) -> datetime:
@@ -43,7 +71,8 @@ def clamp_wake(requested: datetime, now: datetime, cadence: Cadence, deadline: d
     Returns:
         datetime: `min(max(now + min_wait_hours, requested), deadline)`.
     """
-    ...
+    at = max(now + timedelta(hours=cadence.min_wait_hours), requested)
+    return min(at, deadline) if deadline else at
 
 
 def reminder_times(paused_at: datetime) -> list[datetime]:
@@ -55,4 +84,4 @@ def reminder_times(paused_at: datetime) -> list[datetime]:
     Returns:
         list[datetime]: three reminder times in order.
     """
-    ...
+    return [add_business_days(paused_at, days) for days in REMINDER_BUSINESS_DAYS]

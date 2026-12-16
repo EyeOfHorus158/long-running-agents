@@ -7,6 +7,8 @@ so that playbook modules and this registry do not import each other.
 from src.playbooks.base import Playbook, load_config
 from src.playbooks.medical_records import MedicalRecords
 
+__all__ = ["PLAYBOOKS", "Playbook", "get_playbook", "load_config"]
+
 PLAYBOOKS: dict[str, Playbook] = {"medical_records": MedicalRecords(load_config("medical-records"))}
 
 

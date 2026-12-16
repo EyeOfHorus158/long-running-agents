@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from pydantic import BaseModel, ValidationError
 
 from src.clients.clock import get_clock
 from src.clients.database import get_database
@@ -47,11 +48,14 @@ async def seed_platform(seed_dir: Path) -> None:
     """
     firms_raw = await asyncio.to_thread(_read_yaml, seed_dir / "firms.yaml")
     providers_raw = await asyncio.to_thread(_read_yaml, seed_dir / "providers.yaml")
-    firms = [Firm.model_validate(raw) for raw in firms_raw["firms"]]
+    firms = [_validated(Firm, raw, "seed/firms.yaml") for raw in _entries(firms_raw, "firms", "seed/firms.yaml")]
     for firm in firms:
         _check_against_registry(firm)
     now = get_clock().now()
-    providers = [Provider.model_validate({**raw, "notes": [], "updated_at": now}) for raw in providers_raw["providers"]]
+    providers = [
+        _validated(Provider, {**raw, "notes": [], "updated_at": now}, "seed/providers.yaml")
+        for raw in _entries(providers_raw, "providers", "seed/providers.yaml")
+    ]
 
     db = get_database()
     async with db.transaction():
@@ -62,7 +66,24 @@ async def seed_platform(seed_dir: Path) -> None:
 
 
 def _read_yaml(path: Path) -> dict[str, Any]:
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"{path} must hold a YAML mapping, found {type(data).__name__}")
+    return data
+
+
+def _entries(data: dict[str, Any], key: str, source: str) -> list[dict[str, Any]]:
+    entries = data.get(key)
+    if not isinstance(entries, list):
+        raise ValueError(f"{source} must have a list under {key!r}")
+    return entries
+
+
+def _validated[ModelT: BaseModel](model: type[ModelT], raw: dict[str, Any], source: str) -> ModelT:
+    try:
+        return model.model_validate(raw)
+    except ValidationError as exc:
+        raise ValueError(f"{source}: entry {raw.get('id', '?')!r} is invalid: {exc}") from exc
 
 
 def _check_against_registry(firm: Firm) -> None:
@@ -70,6 +91,11 @@ def _check_against_registry(firm: Firm) -> None:
     if unknown:
         raise ValueError(f"firm {firm.id} names unregistered playbooks {unknown}")
     declared = set().union(*(PLAYBOOKS[pid].config.approval_keys for pid in firm.config.playbooks.values()))
+    for key, template in firm.config.folders.items():
+        try:
+            template.format(provider_name="Provider")
+        except (KeyError, IndexError, ValueError) as exc:
+            raise ValueError(f"firm {firm.id} folder {key!r} template {template!r} is invalid: {exc}") from exc
     stray = sorted(set(firm.config.approvals.send_message) - declared)
     if stray:
         raise ValueError(

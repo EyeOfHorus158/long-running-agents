@@ -4,6 +4,8 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
+from pydantic import ValidationError
+
 from src.models.agents import RunState
 from src.models.events import CallPlaced, DocumentUploaded, Event, EventType, MessageSent, PaymentMade
 from src.models.tasks import Task, WakeAction
@@ -43,7 +45,10 @@ def render_digest(lines: list[str], next_wake: datetime | None) -> str | None:
     Returns:
         str | None: the post text, or None when there is nothing to post.
     """
-    ...
+    if not lines:
+        return None
+    text = " ".join(lines)
+    return f"{text} Next check {next_wake:%a %d %b}." if next_wake else text
 
 
 def _message_line(payload: dict[str, Any]) -> str:
@@ -86,4 +91,9 @@ def describe_out_event(event: Event) -> str | None:
         types a digest does not mention (thread posts, internal events).
     """
     render = OUT_EVENT_LINES.get(event.type)
-    return render(event.payload) if render else None
+    if render is None:
+        return None
+    try:
+        return render(event.payload)
+    except ValidationError as exc:
+        raise ValueError(f"event {event.id} ({event.type}) has a payload that does not fit: {exc}") from exc

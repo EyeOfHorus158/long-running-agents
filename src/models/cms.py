@@ -9,14 +9,18 @@ from datetime import date, datetime
 from typing import Any, Literal
 
 from src.models.cases import HipaaRelease
-from src.models.common import StrictModel
+from src.models.common import DateRange, StrictModel
+
+WebhookEvent = Literal[
+    "task.created", "task.updated", "task.deleted", "matter.updated", "contact.updated", "thread.reply"
+]
 
 
 class CmsWebhook(StrictModel):
     """A delivery to `POST /cms/events`, shaped after Clio's webhooks: ids and an etag, no fields."""
 
     firm_id: str
-    event: Literal["task.created", "task.updated", "task.deleted", "matter.updated", "contact.updated", "thread.reply"]
+    event: WebhookEvent
     resource_id: str
     cms_task_id: str | None = None
     author: Literal["platform", "staff"] | None = None
@@ -89,3 +93,36 @@ class FreshFacts(StrictModel):
     provider_id: str | None
     matter: CmsMatterRecord | None
     contact: CmsContactRecord | None
+
+
+# Requests a person makes in the stub CMS (the UI and the scenario runner send these).
+
+
+class NewCmsTask(StrictModel):
+    """A task as staff create it: type, title, matter, provider and use-case fields."""
+
+    task_type: str
+    title: str
+    cms_matter_id: str
+    provider_ref: str | None = None
+    fields: dict[str, Any] = {}
+
+
+class StaffReply(StrictModel):
+    """A staff message typed into a task thread."""
+
+    text: str
+
+
+class TaskPatch(StrictModel):
+    """Task fields staff may edit; only the fields sent change."""
+
+    provider_ref: str | None = None
+    treatment_dates: list[DateRange] | None = None
+
+
+class MatterPatch(StrictModel):
+    """Matter fields staff may edit; only the fields sent change."""
+
+    injury_date: date | None = None
+    hipaa_release: HipaaRelease | None = None

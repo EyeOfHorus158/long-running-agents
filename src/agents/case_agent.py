@@ -16,10 +16,13 @@ from src.models.providers import Provider
 from src.models.tasks import TaskContext
 from src.playbooks import Playbook
 
+CaseAgent = CompiledStateGraph[Any, TaskContext, Any, Any]
+"""The compiled case agent: any state, `TaskContext` as its context."""
+
 
 async def build_case_agent(
     ctx: TaskContext, *, firm: Firm, playbook: Playbook, provider: Provider | None, final_wake: bool = False
-) -> CompiledStateGraph:
+) -> CaseAgent:
     """Assemble the agent for this wake with `create_deep_agent`.
 
     Tools are the playbook's allowed tools that the firm enables; sub-agents likewise, the portal
@@ -35,12 +38,12 @@ async def build_case_agent(
         final_wake: build with no side-effecting tools, for the closure and deadline wake.
 
     Returns:
-        CompiledStateGraph: the compiled agent.
+        CaseAgent: the compiled agent.
     """
     ...
 
 
-async def run_state(agent: CompiledStateGraph, task_id: str) -> RunState:
+async def run_state(agent: CaseAgent, task_id: str) -> RunState:
     """Read the thread's state from `aget_state` (Spike 0 a, e, f).
 
     Paused when the state has an interrupt; mid-step when `next` is non-empty without one (for
@@ -57,7 +60,7 @@ async def run_state(agent: CompiledStateGraph, task_id: str) -> RunState:
     ...
 
 
-async def start(agent: CompiledStateGraph, ctx: TaskContext, message: str, *, pin: str | None) -> None:
+async def start(agent: CaseAgent, ctx: TaskContext, message: str, *, pin: str | None) -> None:
     """Invoke the agent with a wake message.
 
     Args:
@@ -69,7 +72,7 @@ async def start(agent: CompiledStateGraph, ctx: TaskContext, message: str, *, pi
     ...
 
 
-async def resume(agent: CompiledStateGraph, ctx: TaskContext, decisions: list[dict[str, Any]] | None) -> None:
+async def resume(agent: CaseAgent, ctx: TaskContext, decisions: list[dict[str, Any]] | None) -> None:
     """Resume a paused run with decisions, or continue a mid-step run with None (A22).
 
     A continue runs the interrupted tool again (Spike 0 f). If HITL rejects the decisions with

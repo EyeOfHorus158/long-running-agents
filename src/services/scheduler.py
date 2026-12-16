@@ -7,7 +7,12 @@ clamps it and calls `set_wake` here.
 
 from datetime import datetime
 
-from src.models.tasks import WakeReason
+from src.clients.database import from_db_time, get_database, to_db_time
+from src.config.settings import MAX_CONSECUTIVE_FAILURES, RETRY_BASE, WAKE_LEASE
+from src.helpers.scheduler import add_business_days
+from src.models.tasks import OPEN, WakeReason
+
+OPEN_SQL = "(" + ", ".join(f"'{status.value}'" for status in OPEN) + ")"
 
 
 async def arm(task_id: str, now: datetime, reason: WakeReason) -> None:
@@ -21,7 +26,12 @@ async def arm(task_id: str, now: datetime, reason: WakeReason) -> None:
         now: the current time.
         reason: the wake reason to record.
     """
-    ...
+    stamp = to_db_time(now)
+    await get_database().execute(
+        f"UPDATE tasks SET next_wake_at = ?, wake_reason = ? WHERE id = ? AND status IN {OPEN_SQL} "
+        "AND (next_wake_at IS NULL OR next_wake_at > ?)",
+        (stamp, reason.value, task_id, stamp),
+    )
 
 
 async def due(now: datetime, limit: int = 50) -> list[str]:
@@ -37,16 +47,26 @@ async def due(now: datetime, limit: int = 50) -> list[str]:
     Returns:
         list[str]: task ids in wake order.
     """
-    ...
+    stamp = to_db_time(now)
+    rows = await get_database().fetch_all(
+        f"SELECT id FROM tasks WHERE next_wake_at <= ? AND (retry_at IS NULL OR retry_at <= ?) "
+        f"AND status IN {OPEN_SQL} ORDER BY next_wake_at, id LIMIT ?",
+        (stamp, stamp, limit),
+    )
+    return [row["id"] for row in rows]
 
 
 async def next_due() -> datetime | None:
-    """Return the earliest wake or retry time of any open task, for `worker.advance_to`.
+    """Return the earliest time any open task becomes due, for `worker.advance_to`.
 
     Returns:
-        datetime | None: the earliest time, or None when nothing is scheduled.
+        datetime | None: the earliest of each task's later of wake and retry time, or None.
     """
-    ...
+    row = await get_database().fetch_one(
+        f"SELECT MIN(MAX(next_wake_at, COALESCE(retry_at, next_wake_at))) AS at FROM tasks "
+        f"WHERE next_wake_at IS NOT NULL AND status IN {OPEN_SQL}"
+    )
+    return from_db_time(row["at"]) if row else None
 
 
 async def set_wake(task_id: str, at: datetime | None, reason: WakeReason | None) -> None:
@@ -57,7 +77,12 @@ async def set_wake(task_id: str, at: datetime | None, reason: WakeReason | None)
         at: the new wake time, or None.
         reason: the reason to record, or None when clearing.
     """
-    ...
+    changed = await get_database().execute(
+        "UPDATE tasks SET next_wake_at = ?, wake_reason = ? WHERE id = ?",
+        (to_db_time(at), reason.value if reason else None, task_id),
+    )
+    if not changed:
+        raise KeyError(f"no task {task_id} to set a wake on")
 
 
 async def lease(task_id: str, now: datetime) -> datetime | None:
@@ -70,11 +95,20 @@ async def lease(task_id: str, now: datetime) -> datetime | None:
     Returns:
         datetime | None: the wake time before the lease, recorded in `wake_started`.
     """
-    ...
+    db = get_database()
+    async with db.transaction():
+        row = await db.fetch_one("SELECT next_wake_at FROM tasks WHERE id = ?", (task_id,))
+        if row is None:
+            raise KeyError(f"no task {task_id} to lease")
+        await db.execute("UPDATE tasks SET next_wake_at = ? WHERE id = ?", (to_db_time(now + WAKE_LEASE), task_id))
+    return from_db_time(row["next_wake_at"])
 
 
 async def mark_failure(task_id: str, now: datetime) -> int:
     """Record a failed wake: `retry_at = now + RETRY_BASE * 2^failure_count`, then increment the count.
+
+    At `MAX_CONSECUTIVE_FAILURES` the retry moves to the next business day instead; the caller posts
+    the alert.
 
     Args:
         task_id: the task.
@@ -83,7 +117,17 @@ async def mark_failure(task_id: str, now: datetime) -> int:
     Returns:
         int: the failure count after this failure.
     """
-    ...
+    db = get_database()
+    async with db.transaction():
+        row = await db.fetch_one("SELECT failure_count FROM tasks WHERE id = ?", (task_id,))
+        if row is None:
+            raise KeyError(f"no task {task_id} to record a failure on")
+        count = int(row["failure_count"]) + 1
+        retry = add_business_days(now, 1) if count >= MAX_CONSECUTIVE_FAILURES else now + RETRY_BASE * 2 ** (count - 1)
+        await db.execute(
+            "UPDATE tasks SET retry_at = ?, failure_count = ? WHERE id = ?", (to_db_time(retry), count, task_id)
+        )
+    return count
 
 
 async def reset_failures(task_id: str) -> None:
@@ -92,4 +136,5 @@ async def reset_failures(task_id: str) -> None:
     Args:
         task_id: the task.
     """
-    ...
+    if not await get_database().execute("UPDATE tasks SET retry_at = NULL, failure_count = 0 WHERE id = ?", (task_id,)):
+        raise KeyError(f"no task {task_id} to reset failures on")

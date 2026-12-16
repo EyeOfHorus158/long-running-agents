@@ -1,5 +1,10 @@
 """Identifier formats (decision 44): row ids, reference codes and document ids."""
 
+import hashlib
+import secrets
+
+from langchain_core.utils.uuid import uuid7
+
 CROCKFORD_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
 
@@ -12,7 +17,7 @@ def new_id(prefix: str) -> str:
     Returns:
         str: for example "evt_01938f...".
     """
-    ...
+    return f"{prefix}_{uuid7().hex}"
 
 
 def new_reference_code() -> str:
@@ -21,7 +26,7 @@ def new_reference_code() -> str:
     Returns:
         str: for example "REF-7K3P9Q".
     """
-    ...
+    return "REF-" + "".join(secrets.choice(CROCKFORD_ALPHABET) for _ in range(6))
 
 
 def doc_id_for(content: bytes) -> str:
@@ -35,4 +40,4 @@ def doc_id_for(content: bytes) -> str:
     Returns:
         str: for example "doc_3f9a6c01d2e4b5a7".
     """
-    ...
+    return "doc_" + hashlib.sha256(content).hexdigest()[:16]

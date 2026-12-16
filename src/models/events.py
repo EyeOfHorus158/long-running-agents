@@ -123,7 +123,7 @@ class MessageSent(StrictModel):
     """Payload of `message_sent`: what actually went out, as executed (after any staff edit)."""
 
     kind: str
-    channel: Literal["email", "fax"]
+    channel: Literal["email", "fax", "esign"]
     recipient: str
     recipient_name: str
     subject: str

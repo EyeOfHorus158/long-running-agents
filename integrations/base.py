@@ -10,7 +10,7 @@ this module can import them without a cycle (decision 57).
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Protocol
+from typing import Any, Protocol
 
 import httpx
 
@@ -97,11 +97,17 @@ class Integrations:
 
         Returns:
             CmsAdapter: the adapter its `cms_type` names.
+
+        Raises:
+            KeyError: for a firm the bundle was not built with.
         """
-        ...
+        try:
+            return self.cms[firm_id]
+        except KeyError:
+            raise KeyError(f"no CMS adapter for firm {firm_id}") from None
 
 
-REGISTRY: dict[str, dict[str, Callable[..., object]]] = {
+REGISTRY: dict[str, dict[str, Callable[..., Any]]] = {
     "cms": {"cms_alpha": CmsAlpha, "cms_beta": CmsBeta},
     "email": {"stub": StubEmail},
     "fax": {"stub": StubFax},
@@ -109,7 +115,8 @@ REGISTRY: dict[str, dict[str, Callable[..., object]]] = {
     "esign": {"stub": StubESign},
     "payments": {"stub": StubGateway},
 }
-"""Implementation constructors by kind and registry name."""
+"""Implementation constructors by kind and registry name. Every constructor takes keyword arguments
+`settings` and `http`; CMS constructors also take `firm`."""
 
 
 def build_integrations(settings: Settings, firms: list[Firm], http: httpx.AsyncClient) -> Integrations:
@@ -126,4 +133,19 @@ def build_integrations(settings: Settings, firms: list[Firm], http: httpx.AsyncC
     Raises:
         KeyError: when a configured name is not in the registry.
     """
-    ...
+
+    def make(kind: str, name: str, **kwargs: object) -> Any:
+        try:
+            factory = REGISTRY[kind][name]
+        except KeyError:
+            raise KeyError(f"no {kind} implementation {name!r}; registered: {sorted(REGISTRY[kind])}") from None
+        return factory(settings=settings, http=http, **kwargs)
+
+    return Integrations(
+        cms={firm.id: make("cms", firm.cms_type, firm=firm) for firm in firms},
+        email=make("email", settings.email_provider),
+        fax=make("fax", settings.fax_provider),
+        voice=make("voice", settings.voice_provider),
+        esign=make("esign", settings.esign_provider),
+        payments=make("payments", settings.payments_provider),
+    )

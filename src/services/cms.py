@@ -1,45 +1,28 @@
-"""The CMS as source of truth: freshness sync, the uncached re-check, thread posts, notes, uploads.
+"""The CMS as the system we act on: the uncached re-check, thread posts, notes, uploads, the thread.
 
-This service owns the local replica (clients, cases, the CMS fields of tasks) and is the only code
-that talks to a firm's CMS adapter.
+The local copy of CMS facts is `replica.py`. Every write here is idempotent by key, so a retried
+wake never posts or uploads twice.
 """
 
 from typing import Any, Literal
 
-from src.models.cms import CmsSnapshot, FreshFacts, ThreadMessage
-from src.models.events import CmsChanged, ThreadPurpose
+from integrations.base import CmsAdapter
+from src.clients.clock import get_clock
+from src.clients.integrations import get_integrations
+from src.config.errors import GuardError
+from src.helpers.wakes import render_digest
+from src.models.cms import FreshFacts, ThreadMessage
+from src.models.events import EventType, ThreadPosted, ThreadPurpose
 from src.models.tasks import Task
 from src.playbooks import Playbook
+from src.services import events, replica
+from src.services.providers import map_cms_provider
 
 RecheckNeed = Literal["task_open", "provider", "matter_client", "release", "client_email"]
 
 
-async def sync_task(task: Task, playbook: Playbook) -> CmsChanged | None:
-    """Compare CMS versions with the replica, fetch only changed resources, diff watched fields.
-
-    Overwrites the replica rows with the fresh values.
-
-    Args:
-        task: the task whose CMS task, matter and contact are synced.
-        playbook: names the watched fields.
-
-    Returns:
-        CmsChanged | None: the diff, or None when no watched field changed.
-    """
-    ...
-
-
-async def snapshot(firm_id: str, cms_task_id: str) -> CmsSnapshot:
-    """Read a new CMS task with its matter and contact, and upsert the client and case rows.
-
-    Args:
-        firm_id: the firm.
-        cms_task_id: the new task.
-
-    Returns:
-        CmsSnapshot: the three records.
-    """
-    ...
+def _cms(firm_id: str) -> CmsAdapter:
+    return get_integrations().bundle.cms_for(firm_id)
 
 
 async def recheck(task: Task, need: set[RecheckNeed]) -> FreshFacts:
@@ -47,7 +30,7 @@ async def recheck(task: Task, need: set[RecheckNeed]) -> FreshFacts:
 
     Args:
         task: the task about to act.
-        need: the facts the action depends on; "task_open" is always included.
+        need: the facts the action depends on; "task_open" is always checked.
 
     Returns:
         FreshFacts: the fresh records.
@@ -55,7 +38,45 @@ async def recheck(task: Task, need: set[RecheckNeed]) -> FreshFacts:
     Raises:
         GuardError: when the task is closed, the provider or client changed, or a needed fact is missing.
     """
-    ...
+    if task.cms_task_id is None:
+        raise GuardError(f"task {task.id} has no CMS task to re-check against")
+    cms = _cms(task.firm_id)
+    try:
+        fresh = await cms.get_task(task.cms_task_id)
+    except KeyError:
+        raise GuardError(f"CMS task {task.cms_task_id} was deleted; nothing may be sent for it") from None
+    if fresh.status != "open":
+        raise GuardError(f"CMS task {task.cms_task_id} is closed; do not act on it")
+    provider_id = task.provider_id
+    if "provider" in need:
+        provider_id = await map_cms_provider(task.firm_id, fresh.provider_ref) if fresh.provider_ref else None
+        if provider_id != task.provider_id:
+            raise GuardError(
+                f"CMS task {task.cms_task_id} now names provider {provider_id or fresh.provider_ref!r}, "
+                f"not {task.provider_id}; ask the firm before contacting anyone"
+            )
+    matter = contact = None
+    if need & {"matter_client", "release", "client_email"}:
+        case = await replica.get_case(task.case_id)
+        client = await replica.get_client(case.client_id)
+        try:
+            matter = await cms.get_matter(fresh.cms_matter_id)
+            contact = await cms.get_contact(matter.cms_client_id)
+        except KeyError as exc:
+            raise GuardError(
+                f"the CMS matter or client of task {task.cms_task_id} was removed ({exc}); ask the firm"
+            ) from None
+        if fresh.cms_matter_id != case.cms_matter_id or matter.cms_client_id != client.cms_client_id:
+            raise GuardError(
+                f"CMS task {task.cms_task_id} now belongs to matter {fresh.cms_matter_id} "
+                f"(was {case.cms_matter_id}); ask the firm"
+            )
+        release = matter.hipaa_release
+        if "release" in need and (release is None or not release.valid_on(get_clock().now().date())):
+            raise GuardError(f"matter {matter.cms_matter_id} has no valid HIPAA release; ask the firm for one")
+        if "client_email" in need and not contact.email:
+            raise GuardError(f"client {contact.cms_client_id} has no email address in the CMS; ask the firm")
+    return FreshFacts(task_open=True, task=fresh, provider_id=provider_id, matter=matter, contact=contact)
 
 
 async def post_to_thread(task: Task, purpose: ThreadPurpose, text: str, key: str, **meta: Any) -> str:
@@ -71,56 +92,62 @@ async def post_to_thread(task: Task, purpose: ThreadPurpose, text: str, key: str
     Returns:
         str: the `thread_posted` event id.
     """
-    ...
+    existing = await events.get_by_key(key)
+    if existing is not None:
+        return existing.id
+    if task.cms_task_id is None:
+        raise ValueError(f"task {task.id} has no CMS thread to post to")
+    message_id = await _cms(task.firm_id).post_thread(task.cms_task_id, text, key)
+    payload = ThreadPosted(purpose=purpose, text=text, cms_message_id=message_id, **meta)
+    event = await events.append(
+        EventType.THREAD_POSTED, firm_id=task.firm_id, task_id=task.id, direction="out", payload=payload, dedupe_key=key
+    )
+    stored = event or await events.get_by_key(key)
+    if stored is None:
+        raise RuntimeError(f"thread_posted {key} for task {task.id} was neither stored nor found")
+    return stored.id
+
+
+async def post_untracked(firm_id: str, cms_task_id: str, text: str, key: str) -> str:
+    """Post to the thread of a CMS task the platform does not track (an unmatched intake, A12).
+
+    Returns:
+        str: the CMS message id.
+    """
+    return await _cms(firm_id).post_thread(cms_task_id, text, key)
 
 
 async def post_digest(task: Task, wake_id: str, playbook: Playbook) -> None:
     """Post one status line built from this wake's outbound events; nothing when none is material.
 
     Args:
-        task: the task.
+        task: the task, read after the wake so its next wake is current.
         wake_id: the wake whose outbound events are summarised.
         playbook: renders the line through `digest_line`.
     """
-    ...
+    line = playbook.digest_line(await events.since(task.id, wake_id, direction="out"))
+    text = render_digest([line] if line else [], task.next_wake_at)
+    if text:
+        await post_to_thread(task, "status", text, f"digest:{wake_id}")
 
 
 async def add_note(task: Task, text: str, key: str) -> str:
-    """Add a note to the task's CMS matter once per key.
-
-    Args:
-        task: the task.
-        text: the note.
-        key: the idempotency key.
-
-    Returns:
-        str: the CMS note id.
-    """
-    ...
+    """Add a note to the task's CMS matter once per key; returns the CMS note id."""
+    case = await replica.get_case(task.case_id)
+    return await _cms(task.firm_id).add_note(case.cms_matter_id, text, key)
 
 
-async def upload(task: Task, doc_id: str, folder_path: str, key: str) -> str:
-    """Upload a stored document to the matter's folder once per key.
-
-    Args:
-        task: the task.
-        doc_id: the stored document.
-        folder_path: the resolved folder in the firm's CMS.
-        key: the idempotency key.
-
-    Returns:
-        str: the CMS document id.
-    """
-    ...
+async def upload(task: Task, filename: str, content: bytes, folder_path: str, key: str) -> str:
+    """Upload a document to the task's matter folder once per key; returns the CMS document id."""
+    case = await replica.get_case(task.case_id)
+    return await _cms(task.firm_id).upload(case.cms_matter_id, folder_path, filename, content, key)
 
 
-async def thread(task_id: str) -> list[ThreadMessage]:
-    """Return the task's CMS thread for the UI.
+async def get_document(task: Task, doc_ref: str) -> bytes:
+    """Read a document the CMS holds for the task's firm, such as the HIPAA release."""
+    return await _cms(task.firm_id).get_document(doc_ref)
 
-    Args:
-        task_id: the task.
 
-    Returns:
-        list[ThreadMessage]: the thread in posting order.
-    """
-    ...
+async def thread(task: Task) -> list[ThreadMessage]:
+    """Return the task's CMS thread for the UI and for reading staff replies."""
+    return await _cms(task.firm_id).list_thread(task.cms_task_id) if task.cms_task_id else []

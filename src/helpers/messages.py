@@ -1,6 +1,9 @@
 """Idempotency keys for sends, and reference-code matching for inbound mail."""
 
+import re
 from datetime import date
+
+REFERENCE_PATTERN = re.compile(r"\bREF-[0-9A-HJKMNP-TV-Z]{6}\b", re.IGNORECASE)
 
 
 def send_key(task_id: str, kind: str, channel: str, attachment_ids: list[str], business_day: date) -> str:
@@ -19,7 +22,8 @@ def send_key(task_id: str, kind: str, channel: str, attachment_ids: list[str], b
     Returns:
         str: "send:<task>:<kind>:<channel>:<attachment ids or business date>".
     """
-    ...
+    tail = ",".join(sorted(attachment_ids)) if attachment_ids else business_day.isoformat()
+    return f"send:{task_id}:{kind}:{channel}:{tail}"
 
 
 def find_reference_code(text: str) -> str | None:
@@ -31,4 +35,5 @@ def find_reference_code(text: str) -> str | None:
     Returns:
         str | None: the first code found, upper-cased, or None.
     """
-    ...
+    match = REFERENCE_PATTERN.search(text)
+    return match.group(0).upper() if match else None
