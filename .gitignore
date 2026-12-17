@@ -1,5 +1,6 @@
 .env
 .env.*
+!.env.example
 .venv/
 __pycache__/
 *.pyc
@@ -10,8 +11,8 @@ DESIGN-FLOW1.md
 PRD-FLOW1.md
 SPEC-FLOW1.md
 CLAUDE.md
-NOTE.md
 BLIND-*.md
+.mcp.json
 
 # Runtime data
 var/

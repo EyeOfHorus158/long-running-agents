@@ -19,6 +19,8 @@ from src.helpers.briefs import brief_paths
 from src.playbooks.base import PLAYBOOKS_DIR
 
 EXCLUDED_TOOLS = frozenset({"delete", "glob", "grep"})
+SUBAGENT_EXCLUDED_TOOLS = EXCLUDED_TOOLS | {"ls", "read_file", "write_file", "edit_file"}
+"""Sub-agents deny every file operation (`NO_FILES`), so they are offered no file tools at all."""
 SKILLS_DIR = PLAYBOOKS_DIR.parent
 SUBAGENTS_DIR = SKILLS_DIR / "subagents"
 
@@ -82,11 +84,12 @@ def agent_backend() -> CompositeBackend:
 
 def register_profiles(settings: Settings) -> None:
     """Register a `HarnessProfile` for `MAIN_MODEL` with `excluded_tools={"delete", "glob", "grep"}`
-    and the general-purpose sub-agent disabled, and replace the `task` tool description (P3). Called once at
-    startup, after the clients.
+    and the general-purpose sub-agent disabled, and replace the `task` tool description (P3). Register a
+    second for `SUBAGENT_MODEL` that drops every file tool, since sub-agents may not touch files. Called once
+    at startup, after the clients.
 
-    DeepAgents finds it from a model instance by `<provider>:<model name>`, which is the
-    `MAIN_MODEL` string.
+    DeepAgents finds a profile from a model instance by `<provider>:<model name>`, the settings string, so the
+    sub-agent profile is skipped when both settings name the same model: the main agent needs its file tools.
 
     Args:
         settings: names the main model the profile is keyed by.
@@ -97,3 +100,5 @@ def register_profiles(settings: Settings) -> None:
         general_purpose_subagent=GeneralPurposeSubagentProfile(enabled=False),
     )
     register_harness_profile(settings.main_model, profile)
+    if settings.subagent_model != settings.main_model:
+        register_harness_profile(settings.subagent_model, HarnessProfile(excluded_tools=SUBAGENT_EXCLUDED_TOOLS))
