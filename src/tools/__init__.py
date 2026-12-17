@@ -51,4 +51,9 @@ def tools_for(playbook: PlaybookConfig, firm: Firm, *, final_wake: bool = False)
     Returns:
         list[BaseTool]: the tools, in the playbook's order.
     """
-    ...
+    if final_wake:
+        return []
+    enabled = firm.config.capabilities
+    return [
+        TOOLS[name] for name in playbook.allowed_tools if name in TOOLS and (name not in OPTIONAL or name in enabled)
+    ]

@@ -39,21 +39,26 @@ async def recheck(task: Task, need: set[RecheckNeed]) -> FreshFacts:
         GuardError: when the task is closed, the provider or client changed, or a needed fact is missing.
     """
     if task.cms_task_id is None:
-        raise GuardError(f"task {task.id} has no CMS task to re-check against")
+        raise RuntimeError(f"task {task.id} has no CMS task to re-check against")
     cms = _cms(task.firm_id)
     try:
         fresh = await cms.get_task(task.cms_task_id)
     except KeyError:
-        raise GuardError(f"CMS task {task.cms_task_id} was deleted; nothing may be sent for it") from None
+        raise GuardError(
+            f"CMS task {task.cms_task_id} was deleted", "send nothing; record it in your brief and end the wake"
+        ) from None
     if fresh.status != "open":
-        raise GuardError(f"CMS task {task.cms_task_id} is closed; do not act on it")
+        raise GuardError(
+            f"CMS task {task.cms_task_id} is closed", "act on nothing; record it in your brief and end the wake"
+        )
     provider_id = task.provider_id
     if "provider" in need:
         provider_id = await map_cms_provider(task.firm_id, fresh.provider_ref) if fresh.provider_ref else None
         if provider_id != task.provider_id:
             raise GuardError(
                 f"CMS task {task.cms_task_id} now names provider {provider_id or fresh.provider_ref!r}, "
-                f"not {task.provider_id}; ask the firm before contacting anyone"
+                f"not {task.provider_id}",
+                "ask the firm with ask_firm before contacting anyone",
             )
     matter = contact = None
     if need & {"matter_client", "release", "client_email"}:
@@ -64,18 +69,23 @@ async def recheck(task: Task, need: set[RecheckNeed]) -> FreshFacts:
             contact = await cms.get_contact(matter.cms_client_id)
         except KeyError as exc:
             raise GuardError(
-                f"the CMS matter or client of task {task.cms_task_id} was removed ({exc}); ask the firm"
+                f"the CMS matter or client of task {task.cms_task_id} was removed ({exc})", "ask the firm with ask_firm"
             ) from None
         if fresh.cms_matter_id != case.cms_matter_id or matter.cms_client_id != client.cms_client_id:
             raise GuardError(
-                f"CMS task {task.cms_task_id} now belongs to matter {fresh.cms_matter_id} "
-                f"(was {case.cms_matter_id}); ask the firm"
+                f"CMS task {task.cms_task_id} now belongs to matter {fresh.cms_matter_id} (was {case.cms_matter_id})",
+                "ask the firm with ask_firm",
             )
         release = matter.hipaa_release
         if "release" in need and (release is None or not release.valid_on(get_clock().now().date())):
-            raise GuardError(f"matter {matter.cms_matter_id} has no valid HIPAA release; ask the firm for one")
+            raise GuardError(
+                f"matter {matter.cms_matter_id} has no valid HIPAA release", "ask the firm for one with ask_firm"
+            )
         if "client_email" in need and not contact.email:
-            raise GuardError(f"client {contact.cms_client_id} has no email address in the CMS; ask the firm")
+            raise GuardError(
+                f"client {contact.cms_client_id} has no email address in the CMS",
+                "ask the firm for it with ask_firm",
+            )
     return FreshFacts(task_open=True, task=fresh, provider_id=provider_id, matter=matter, contact=contact)
 
 

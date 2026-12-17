@@ -64,7 +64,7 @@ async def append(
             return None
         if task_id and type in ARMING and await _arms(task_id, type, body):
             await scheduler.arm(task_id, now, WAKE_REASON.get(type, WakeReason.EVENT))
-    return await _by_id(event_id)
+    return await get_event(event_id)
 
 
 async def _arms(task_id: str, type: EventType, payload: dict[str, Any]) -> bool:
@@ -74,7 +74,8 @@ async def _arms(task_id: str, type: EventType, payload: dict[str, Any]) -> bool:
     return type == EventType.THREAD_REPLY or (type == EventType.CMS_CHANGED and payload.get("cms_status") == "closed")
 
 
-async def _by_id(event_id: str) -> Event | None:
+async def get_event(event_id: str) -> Event | None:
+    """Return one event by id, or None."""
     row = await get_database().fetch_one(f"SELECT {COLUMNS} FROM events WHERE id = ?", (event_id,))
     return event_from_row(row) if row else None
 

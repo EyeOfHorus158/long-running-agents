@@ -77,7 +77,7 @@ class StubCms:
     async def list_thread(self, cms_task_id: str) -> list[ThreadMessage]:
         """Return the task thread in posting order."""
         rows = await self.store.fetch_all(
-            "SELECT id, author, text, at FROM cms_thread WHERE firm_id = ? AND cms_task_id = ? ORDER BY at, id",
+            "SELECT id, author, text, at FROM cms_thread WHERE firm_id = ? AND cms_task_id = ? ORDER BY at, rowid",
             (self.firm_id, cms_task_id),
         )
         return [ThreadMessage(id=r["id"], author=r["author"], text=r["text"], at=r["at"]) for r in rows]

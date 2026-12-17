@@ -40,5 +40,6 @@ class Browser(ManagedClient):
 
 @cache
 def get_browser() -> Browser:
-    """Return the process-wide browser client."""
-    ...
+    """Return the process-wide browser client. It is not started before CP10, so `ready` is False and
+    the portal specs stay out of the agent."""
+    return Browser()

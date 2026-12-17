@@ -1,0 +1,82 @@
+"""One command for every checkpoint check (decision 74).
+
+Runs the import check, `ruff check`, `ruff format --check`, `mypy` (strict), `radon cc -n D` (which must
+print nothing) and the 200-line cap on every Python file under `src`, `integrations` and `scripts`.
+Prints PASS or FAIL per check, with the output of each failure, and exits non-zero on any failure.
+
+Run from the repository root: `uv run python scripts/check.py`.
+"""
+
+import subprocess
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+LINE_CAP = 200
+LINE_CAP_DIRS = ("src", "integrations", "scripts")
+
+COMMANDS: dict[str, list[str]] = {
+    "import": ["uv", "run", "python", "-c", "import src.main, integrations.base"],
+    "ruff check": ["uv", "run", "ruff", "check"],
+    "ruff format": ["uv", "run", "ruff", "format", "--check"],
+    "mypy": ["uv", "run", "mypy"],
+    "radon": ["uvx", "radon", "cc", "-s", "-n", "D", "src", "integrations"],
+}
+"""Each check's command. `radon` also fails when it prints anything: any output is a grade D or worse."""
+
+
+def run_command(name: str, command: list[str]) -> tuple[bool, str]:
+    """Run one check command from the repository root.
+
+    Args:
+        name: the check's name; `radon` passes only when it prints nothing.
+        command: the command and its arguments.
+
+    Returns:
+        tuple[bool, str]: whether the check passed, and its combined output.
+    """
+    result = subprocess.run(command, cwd=REPO_ROOT, capture_output=True, text=True, check=False)
+    output = (result.stdout + result.stderr).strip()
+    passed = result.returncode == 0 and not (name == "radon" and result.stdout.strip())
+    return passed, output
+
+
+def over_line_cap() -> list[str]:
+    """List the Python files longer than `LINE_CAP` lines.
+
+    Returns:
+        list[str]: "path: N lines" for each file over the cap, empty when all fit.
+    """
+    found = []
+    for folder in LINE_CAP_DIRS:
+        for path in sorted((REPO_ROOT / folder).rglob("*.py")):
+            count = len(path.read_text(encoding="utf-8").splitlines())
+            if count > LINE_CAP:
+                found.append(f"{path.relative_to(REPO_ROOT).as_posix()}: {count} lines")
+    return found
+
+
+def main() -> int:
+    """Run every check and print a line per check.
+
+    Returns:
+        int: 0 when every check passed, else 1.
+    """
+    failures = 0
+    for name, command in COMMANDS.items():
+        passed, output = run_command(name, command)
+        print(f"{'PASS' if passed else 'FAIL'}  {name}")
+        if not passed:
+            failures += 1
+            print(output or "(no output)")
+    long_files = over_line_cap()
+    print(f"{'PASS' if not long_files else 'FAIL'}  line cap ({LINE_CAP})")
+    for line in long_files:
+        print(f"  {line}")
+    failures += bool(long_files)
+    print(f"\n{'all checks passed' if not failures else f'{failures} check(s) failed'}")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

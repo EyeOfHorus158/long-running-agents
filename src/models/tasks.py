@@ -133,7 +133,8 @@ class WakeOutcome(StrictModel):
     """What `run_wake` returns to the worker."""
 
     task_id: str
-    action: WakeKind
+    action: WakeKind | None
+    """None when the wake failed before it was planned."""
     ended: Literal["finished", "paused", "submitted", "cancelled", "failed", "idle"]
     next_wake_at: datetime | None
     trace_id: str | None
@@ -157,6 +158,8 @@ class WakeInputs:
     message_kinds: list[str]
     subagents: list[str]
     approval_notes: list[str]
+    cadence_note: str
+    """The firm's effective cadence in words, such as "first follow-up 3 business days after the request"."""
     brief_path: str
     client_brief: str
     task_brief: str

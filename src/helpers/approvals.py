@@ -17,5 +17,22 @@ def decisions_for(head: dict[str, Any] | None, interrupt_value: dict[str, Any], 
 
     Returns:
         list[dict[str, Any]]: the `decisions` list for `Command(resume={"decisions": ...})`.
+
+    Raises:
+        ValueError: when the interrupt value holds no actions or its review configs do not line up.
     """
-    ...
+    actions = interrupt_value.get("action_requests") or []
+    configs = {c["action_name"]: c["allowed_decisions"] for c in interrupt_value.get("review_configs") or []}
+    if not actions:
+        raise ValueError("the interrupt holds no action requests to decide")
+    decisions = []
+    for index, action in enumerate(actions):
+        if index == 0 and head is not None:
+            decisions.append(head)
+            continue
+        allowed = configs.get(action["name"])
+        if allowed is None:
+            raise ValueError(f"no review config for paused action {action['name']!r}")
+        kind = "reject" if "reject" in allowed else "respond"
+        decisions.append({"type": kind, "message": filler})
+    return decisions

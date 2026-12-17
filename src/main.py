@@ -7,6 +7,7 @@ reverse, flushing telemetry last. CORS allows only the Streamlit origin (A20).
 Run from the repository root: `uv run uvicorn src.main:app`.
 """
 
+import asyncio
 import logging
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -16,11 +17,13 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from integrations import cms_routes, portal
+from src.agents.profiles import register_profiles
 from src.clients.lifecycle import start_clients, stop_clients
 from src.config.logger import request_id_var, setup_logging
 from src.config.settings import get_settings
 from src.config.telemetry import setup_telemetry, shutdown_telemetry
 from src.controllers import router
+from src.worker import run_worker
 
 setup_logging(get_settings().log_level)
 setup_telemetry(get_settings())
@@ -29,9 +32,11 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Start the clients; on exit, stop them and flush telemetry.
+    """Start the clients, register the harness profile and start the worker; on exit, stop the worker,
+    then the clients, and flush telemetry (SPEC 14.1).
 
-    The started clients are kept on `app.state.clients` for `GET /health`.
+    The started clients are kept on `app.state.clients` for `GET /health`. The worker runs only when
+    `RUN_WORKER` is true; the scenario runner drives `advance_to` itself.
 
     Args:
         app: the app being served.
@@ -42,12 +47,19 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     Raises:
         RuntimeError: when `ANTHROPIC_API_KEY` is not set (decision 66).
     """
-    if get_settings().anthropic_api_key is None:
+    settings = get_settings()
+    if settings.anthropic_api_key is None:
         raise RuntimeError("ANTHROPIC_API_KEY is not set; add it to .env")
     app.state.clients = await start_clients(app)
+    register_profiles(settings)
+    stop = asyncio.Event()
+    worker = asyncio.create_task(run_worker(stop), name="worker") if settings.run_worker else None
     try:
         yield
     finally:
+        stop.set()
+        if worker is not None:
+            await worker
         await stop_clients(app.state.clients)
         shutdown_telemetry()
 
@@ -81,7 +93,7 @@ def create_app() -> FastAPI:
     Returns:
         FastAPI: the app.
     """
-    app = FastAPI(title="HelloCounsel Flow 1", lifespan=lifespan)
+    app = FastAPI(title="HelloCounsel Assignment", lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware, allow_origins=[get_settings().ui_origin], allow_methods=["*"], allow_headers=["*"]
     )

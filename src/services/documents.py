@@ -101,15 +101,15 @@ async def upload(ctx: TaskContext, doc_id: str, folder_key: str) -> str:
     task = await tasks.get_task(ctx.task_id)
     check = next((c for c in await checks_for(task.id) if c.doc_id == doc_id), None)
     if check is None or check.kind != "records" or check.extracted is None:
-        raise GuardError(f"{doc_id} is not a records document received for this task")
+        raise GuardError(f"{doc_id} is not a records document of this task", "upload one listed under CASE")
     folders = (await get_firm(task.firm_id)).config.folders
     if folder_key not in folders:
-        raise GuardError(f"unknown folder key {folder_key!r}; the firm's folders are {sorted(folders)}")
+        raise GuardError(f"unknown folder key {folder_key!r}", f"use one of the firm's folder keys: {sorted(folders)}")
     fresh = await cms.recheck(task, {"task_open", "matter_client"})
     if fresh.contact is None:
         raise RuntimeError(f"re-check of task {task.id} returned no CMS contact")
     if identity_mismatches(check.extracted, fresh.contact.name, fresh.contact.dob):
-        raise GuardError(f"{doc_id} does not match the client in the CMS; never upload it")
+        raise GuardError(f"{doc_id} does not match the client in the CMS", "do not upload it; ask the provider again")
     provider = await get_provider(task.provider_id) if task.provider_id else None
     folder = folders[folder_key].format(provider_name=provider.name if provider else "")
     key = f"upload:{task.id}:{doc_id}"
@@ -156,18 +156,23 @@ async def attachments_for(
     if kind.attach == "provider_form" or required:
         form = form_name if kind.attach == "provider_form" else required
         if not form or (required and form_name != required):
-            raise GuardError(f"name the provider's form: form_name={required or 'the form code'}")
+            raise GuardError(
+                "this send needs the provider's form",
+                f"send again with form_name={required or 'the form code'}",
+            )
         signed = kind.attach != "provider_form"
         return [await _form_copy(task, form, signed=signed)]
     if form_name:
-        raise GuardError("this provider has no required form; leave form_name empty")
+        raise GuardError("this provider has no required form", "send again without form_name")
     release = (await replica.get_case(task.case_id)).hipaa_release
     if release is None:
-        raise GuardError("there is no HIPAA release on the matter; ask the firm for one")
+        raise GuardError("there is no HIPAA release on the matter", "ask the firm for one with ask_firm")
     try:
         return [(release.doc_ref, await cms.get_document(task, release.doc_ref))]
     except KeyError:
-        raise GuardError(f"the HIPAA release {release.doc_ref} is not stored in the CMS; ask the firm") from None
+        raise GuardError(
+            f"the HIPAA release {release.doc_ref} is not stored in the CMS", "ask the firm with ask_firm"
+        ) from None
 
 
 async def _form_copy(task: Task, form: str, *, signed: bool) -> tuple[str, bytes]:
@@ -178,7 +183,10 @@ async def _form_copy(task: Task, form: str, *, signed: bool) -> tuple[str, bytes
     ]
     if not copies:
         state = "signed copy" if signed else "copy"
-        raise GuardError(f"no {state} of {form} has been received yet; get it first (e-sign for a signed copy)")
+        raise GuardError(
+            f"no {state} of {form} has been received yet",
+            "get it first: a signature_request to the client for a signed copy, then wait for it",
+        )
     return copies[-1].filename, await _read_stored(copies[-1])
 
 

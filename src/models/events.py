@@ -9,7 +9,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Any, Literal, Self
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 
 from src.models.common import StrictModel
 
@@ -99,14 +99,23 @@ class ThreadPosted(StrictModel):
 
 
 class ReplyClassification(StrictModel):
-    """The classifier's reading of one staff reply: one decision for the head action (decision 49)."""
+    """How to read one staff reply to the action the agent proposed: one decision for that action.
 
-    clear: bool
-    decision: Literal["approve", "edit", "reject"] | None
-    subject: str | None = None
-    body: str | None = None
-    message: str | None = None
-    clarification: str | None = None
+    Sent to the classifier model as its output schema, so the docstring and field descriptions are written for
+    the model (PROMPT-RULES T7). Code then checks the decision against the action's allowed decisions.
+    """
+
+    clear: bool = Field(description="True when the reply plainly approves, edits or rejects the action.")
+    decision: Literal["approve", "edit", "reject"] | None = Field(
+        description="The decision when the reply is clear; null when it is not."
+    )
+    subject: str | None = Field(default=None, description="For an edit: the complete new subject, or null to keep it.")
+    body: str | None = Field(
+        default=None,
+        description="For an edit: the complete new body with the staff change applied, or null to keep it.",
+    )
+    message: str | None = Field(default=None, description="For a reject: the staff member's reason, in their words.")
+    clarification: str | None = Field(default=None, description="When unclear: one short question back to staff.")
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:

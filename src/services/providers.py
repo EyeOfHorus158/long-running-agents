@@ -76,7 +76,7 @@ async def apply_update(ctx: TaskContext, facts: ProviderFacts | None, note: str 
         GuardError: when the task has no provider or the note breaks a rule.
     """
     if ctx.provider_id is None:
-        raise GuardError("this task has no provider to update")
+        raise GuardError("this task has no provider to update", "record it in your task brief instead")
     provider = await get_provider(ctx.provider_id)
     if note is not None:
         await _check_note(ctx, note)
@@ -109,11 +109,14 @@ async def apply_update(ctx: TaskContext, facts: ProviderFacts | None, note: str 
 
 async def _check_note(ctx: TaskContext, note: str) -> None:
     if len(note) > NOTE_LIMIT:
-        raise GuardError(f"the note is {len(note)} characters; keep it under {NOTE_LIMIT}")
+        raise GuardError(f"the note is {len(note)} characters", f"shorten it to under {NOTE_LIMIT} characters")
     row = await get_database().fetch_one("SELECT name, dob FROM clients WHERE id = ?", (ctx.client_id,))
     if row is None:
         raise KeyError(f"no client {ctx.client_id} for task {ctx.task_id}; the note cannot be checked")
     text = note.lower()
     name_parts = [part for part in re.findall(r"[a-z]+", row["name"].lower()) if len(part) > 2]
     if row["dob"] in note or any(re.search(rf"\b{re.escape(part)}\b", text) for part in name_parts):
-        raise GuardError("the provider directory is shared across firms; remove the client's name and date of birth")
+        raise GuardError(
+            "the provider directory is shared across firms and the note names the client",
+            "rewrite the note without the client's name or date of birth",
+        )

@@ -21,6 +21,8 @@ WAKE_LEASE = timedelta(minutes=10)
 RETRY_BASE = timedelta(hours=1)
 MAX_CONSECUTIVE_FAILURES = 3
 REMINDER_BUSINESS_DAYS = (1, 3, 5)
+MAX_OUTPUT_TOKENS = 8192
+"""Per model call. The model profile's default (128k) would trip the SDK's long-request guard on non-streaming calls."""
 
 
 class Settings(BaseSettings):

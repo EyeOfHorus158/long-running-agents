@@ -33,22 +33,27 @@ async def pay(ctx: TaskContext, invoice_ref: str, amount: Decimal) -> str:
     task = await tasks.get_task(ctx.task_id)
     firm = await get_firm(task.firm_id)
     if "pay_invoice" not in firm.config.capabilities:
-        raise GuardError(f"payments are not enabled for firm {firm.id}; ask the firm with ask_firm")
+        raise GuardError(
+            f"payments are not enabled for firm {firm.id}", "ask the firm with ask_firm, naming the invoice and amount"
+        )
     if amount <= 0:
-        raise GuardError("the amount must be more than zero")
+        raise GuardError("the amount must be more than zero", "use the amount the provider asked for")
     for event in await events.timeline(task.id):
         if event.type == EventType.PAYMENT_MADE:
             paid = PaymentMade.model_validate(event.payload)
             if paid.invoice_ref == invoice_ref and paid.amount != amount:
                 raise GuardError(
-                    f"invoice {invoice_ref} was already paid at {paid.amount}; ask the firm about the difference"
+                    f"invoice {invoice_ref} was already paid at {paid.amount}",
+                    "ask the firm about the difference with ask_firm",
                 )
     await cms.recheck(task, {"task_open", "provider"})
     if task.provider_id is None:
-        raise GuardError(f"task {task.id} has no provider to pay")
+        raise GuardError(f"task {task.id} has no provider to pay", "ask the firm with ask_firm")
     provider = await get_provider(task.provider_id)
     if not provider.payment_ref:
-        raise GuardError(f"no payment method is on file for {provider.name} ({provider.id}); ask the firm")
+        raise GuardError(
+            f"no payment method is on file for {provider.name} ({provider.id})", "ask the firm with ask_firm"
+        )
     key = f"pay:{task.id}:{invoice_ref}:{amount:.2f}"
     charge_id = await get_integrations().bundle.payments.charge(provider.payment_ref, amount, invoice_ref, key)
     payload = PaymentMade(invoice_ref=invoice_ref, amount=amount, charge_id=charge_id)

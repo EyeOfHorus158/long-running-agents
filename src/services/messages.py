@@ -16,7 +16,7 @@ from src.clients.integrations import get_integrations
 from src.config.errors import GuardError
 from src.config.settings import get_settings
 from src.helpers.ids import doc_id_for
-from src.helpers.messages import send_key
+from src.helpers.messages import resolve_channel, send_key
 from src.models.cms import FreshFacts
 from src.models.events import CallPlaced, EventType, MessageSent
 from src.models.messages import Attachment, OutboundDraft, SendReceipt
@@ -45,12 +45,12 @@ async def send(ctx: TaskContext, draft: OutboundDraft) -> SendReceipt:
     kinds = get_playbook(task.playbook_id).config.message_kinds
     kind = kinds.get(draft.kind)
     if kind is None:
-        raise GuardError(f"unknown message kind {draft.kind!r}; this playbook allows {sorted(kinds)}")
+        raise GuardError(f"unknown message kind {draft.kind!r}", f"use one of {sorted(kinds)}")
     if kind.requires_prior and not await events.latest(task.id, EventType.MESSAGE_SENT, kind=kind.requires_prior):
-        raise GuardError(f"send the {kind.requires_prior} before a {draft.kind}")
+        raise GuardError(f"a {draft.kind} needs a {kind.requires_prior} first", f"send the {kind.requires_prior} first")
     provider = await get_provider(task.provider_id) if task.provider_id else None
     fresh = await cms.recheck(task, _needs(kind, provider))
-    channel = "esign" if kind.attach == "provider_form" else draft.channel
+    channel = resolve_channel(kind, provider, draft.channel)
     recipient, recipient_name = _recipient(kind, channel, provider, fresh)
     files = await documents.attachments_for(task, kind, provider, draft.form_name)
     key = send_key(task.id, draft.kind, channel, [doc_id_for(c) for _, c in files], get_clock().now().date())
@@ -60,7 +60,7 @@ async def send(ctx: TaskContext, draft: OutboundDraft) -> SendReceipt:
         )
         thread_id = None
     else:
-        message_id, thread_id = await _deliver(task, draft, draft.channel, recipient, files, key)
+        message_id, thread_id = await _deliver(task, draft, channel, recipient, files, key)
     sent = MessageSent(
         kind=draft.kind,
         channel=channel,
@@ -98,13 +98,16 @@ def _needs(kind: MessageKind, provider: Provider | None) -> set[RecheckNeed]:
 def _recipient(kind: MessageKind, channel: str, provider: Provider | None, fresh: FreshFacts) -> tuple[str, str]:
     if kind.to == "client":
         if fresh.contact is None or not fresh.contact.email:
-            raise GuardError("the client has no email address in the CMS; ask the firm")
+            raise GuardError("the client has no email address in the CMS", "ask the firm for it with ask_firm")
         return fresh.contact.email, fresh.contact.name
     if provider is None:
-        raise GuardError("this task has no provider to write to")
+        raise GuardError("this task has no provider to write to", "use a client message kind, or ask the firm")
     address = {"email": provider.email, "fax": provider.fax}.get(channel)
     if not address:
-        raise GuardError(f"{provider.name} has no {channel} on file; use another channel")
+        raise GuardError(
+            f"{provider.name} has no {channel} on file",
+            "send again without channel to use the provider's preferred one",
+        )
     return address, provider.name
 
 
@@ -161,7 +164,7 @@ async def place_call(ctx: TaskContext, goal: str, questions: list[str], tool_cal
     await cms.recheck(task, {"task_open", "provider"})
     provider = await get_provider(task.provider_id) if task.provider_id else None
     if provider is None or not provider.phone:
-        raise GuardError("there is no provider phone number on file")
+        raise GuardError("there is no provider phone number on file", "follow up by message instead")
     key = f"call:{task.id}:{tool_call_id}"
     transcript = await get_integrations().bundle.voice.call(provider.phone, goal, questions, key)
     path = get_settings().data_dir / "calls" / f"{transcript.call_id}.txt"

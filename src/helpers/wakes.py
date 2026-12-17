@@ -4,11 +4,13 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
+from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
 from pydantic import ValidationError
 
+from src.config.settings import REMINDER_BUSINESS_DAYS
 from src.models.agents import RunState
 from src.models.events import CallPlaced, DocumentUploaded, Event, EventType, MessageSent, PaymentMade
-from src.models.tasks import Task, WakeAction
+from src.models.tasks import Task, WakeAction, WakeKind, WakeReason
 
 
 def plan_wake(
@@ -32,7 +34,48 @@ def plan_wake(
     Returns:
         WakeAction: the action and its reason.
     """
-    ...
+    if any(e.type == EventType.CMS_CHANGED and e.payload.get("cms_status") == "closed" for e in pending):
+        return WakeAction(WakeKind.TERMINATE_CLOSED, WakeReason.CLOSED)
+    if task.deadline_at is not None and now >= task.deadline_at:
+        return WakeAction(WakeKind.TERMINATE_DEADLINE, WakeReason.DEADLINE)
+    reason = WakeReason.RETRY if task.failure_count else (task.wake_reason or WakeReason.TIMER)
+    if state.kind == "paused":
+        return _plan_paused(state, pending, pause, reminders_sent, reason)
+    if state.kind == "midstep":
+        return WakeAction(WakeKind.CONTINUE, reason)
+    return WakeAction(WakeKind.INVOKE, reason)
+
+
+def _plan_paused(
+    state: RunState, pending: list[Event], pause: Event | None, reminders_sent: int, reason: WakeReason
+) -> WakeAction:
+    """Rules 3 to 6 of `plan_wake`, for a paused thread; never `INVOKE` (Spike 0 b)."""
+    if pause is None or pause.payload.get("interrupt_id") != state.interrupt_id:
+        return WakeAction(WakeKind.POST_PAUSE, reason)
+    for event in pending:
+        if event.type == EventType.REPLY_CLASSIFIED and event.payload.get("interrupt_id") == state.interrupt_id:
+            return WakeAction(WakeKind.RESUME_REPLY, WakeReason.REPLY, classified_event_id=event.id)
+    if any(is_staff_reply_after(e, pause) for e in pending):
+        return WakeAction(WakeKind.RESUME_REPLY, WakeReason.REPLY)
+    if reminders_sent < len(REMINDER_BUSINESS_DAYS):
+        return WakeAction(WakeKind.REMIND, WakeReason.REMINDER)
+    return WakeAction(WakeKind.IDLE, reason)
+
+
+def is_staff_reply_after(event: Event, pause: Event) -> bool:
+    """Whether an event is a staff reply in the CMS thread posted after the pause post.
+
+    Event ids are a prefix plus uuid7, so they order by creation even when the simulated clock
+    gives both the same `created_at`.
+
+    Args:
+        event: any event.
+        pause: the `thread_posted` event of the current pause.
+
+    Returns:
+        bool: True for a staff `thread_reply` newer than the pause post.
+    """
+    return event.type == EventType.THREAD_REPLY and event.payload.get("author") == "staff" and event.id > pause.id
 
 
 def render_digest(lines: list[str], next_wake: datetime | None) -> str | None:
@@ -97,3 +140,36 @@ def describe_out_event(event: Event) -> str | None:
         return render(event.payload)
     except ValidationError as exc:
         raise ValueError(f"event {event.id} ({event.type}) has a payload that does not fit: {exc}") from exc
+
+
+LIBRARY_TEXTS = ("Model call limits exceeded", "Error:")
+"""Starts of messages the agent stack writes in the agent's name; they are never the agent's note."""
+
+
+def agent_note(messages: list[AnyMessage], wake_id: str) -> str | None:
+    """Find the agent's last real message of this wake, for `wake_finished` and the task page (PROMPT-RULES E4).
+
+    The message before this wake's brief nudge wins over the one after it, which is usually only "brief
+    updated". The search stops at the first message from the user side (the wake message or a notice), so a
+    wake that ended paused or never ran the model has no note.
+
+    Args:
+        messages: the thread's messages, oldest first.
+        wake_id: the current wake, to find its brief nudge.
+
+    Returns:
+        str | None: the note, or None when the agent said nothing of its own this wake.
+    """
+    end = len(messages)
+    for index, message in enumerate(messages):
+        labels = message.additional_kwargs
+        if labels.get("lc_source") == "brief_check" and labels.get("wake_id") == wake_id:
+            end = index
+    for message in reversed(messages[:end]):
+        if isinstance(message, HumanMessage):
+            return None
+        if isinstance(message, AIMessage) and not message.tool_calls:
+            text = message.text.strip()
+            if text and not text.startswith(LIBRARY_TEXTS):
+                return text
+    return None

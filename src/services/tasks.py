@@ -131,11 +131,11 @@ async def update_agent_progress(ctx: TaskContext, updates: dict[str, Any]) -> Ba
     playbook = get_playbook(task.playbook_id)
     refused = sorted(set(updates) - playbook.agent_writable)
     if refused:
-        raise GuardError(f"you may set only {sorted(playbook.agent_writable)}; code records {refused} itself")
+        raise GuardError(f"code records {refused} itself", f"set only {sorted(playbook.agent_writable)}")
     try:
         merged = playbook.Progress.model_validate({**task.progress, **updates})
     except ValidationError as exc:
-        raise GuardError(f"those values do not validate: {exc.errors(include_url=False)}") from None
+        raise GuardError(f"invalid values: {exc.errors(include_url=False)}", "fix them and try again") from None
     await get_database().execute("UPDATE tasks SET progress = ? WHERE id = ?", (merged.model_dump_json(), task.id))
     return merged
 
@@ -154,7 +154,7 @@ async def request_wake(ctx: TaskContext, *, days: int | None, until: date | None
     elif until is not None and days is None:
         requested = datetime.combine(until, time(9), UTC)
     else:
-        raise GuardError("give exactly one of days or until")
+        raise GuardError("wait needs exactly one of days or until", "call wait again with one of them")
     task = await get_task(ctx.task_id)
     firm, playbook = await get_firm(task.firm_id), get_playbook(task.playbook_id)
     at = clamp_wake(requested, now, merge_cadence(playbook.config.cadence, firm.config.cadence), task.deadline_at)
@@ -178,7 +178,7 @@ async def submit(ctx: TaskContext, outcome: dict[str, Any]) -> None:
     try:
         model = playbook.Outcome.model_validate(outcome)
     except ValidationError as exc:
-        raise GuardError(f"the outcome does not fit the playbook: {exc.errors(include_url=False)}") from None
+        raise GuardError(f"bad outcome: {exc.errors(include_url=False)}", "match your skill's outcome") from None
     playbook.validate_outcome(model, await events.timeline(task.id))
     await submit_by_code(task, model)
 

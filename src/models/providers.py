@@ -16,8 +16,10 @@ FormName = Annotated[str, StringConstraints(pattern=r"^[A-Z0-9-]{3,24}$")]
 class FeePolicy(StrictModel):
     """What the provider charges, as far as anyone has learned."""
 
-    prepay_required: bool = False
-    typical_amount: Annotated[Decimal, Field(ge=0)] | None = None
+    prepay_required: bool = Field(default=False, description="True when the provider wants payment before release.")
+    typical_amount: Annotated[Decimal, Field(ge=0)] | None = Field(
+        default=None, description="Their usual fee in dollars, if known."
+    )
 
 
 class PortalMap(StrictModel):
@@ -57,8 +59,10 @@ class Provider(StrictModel):
 
 
 class ProviderFacts(StrictModel):
-    """The structured fields `update_provider` may change. No contact fields (A2)."""
+    """Structured facts about the provider that any firm's task may update. Contact details are not among them."""
 
-    preferred_channel: Channel | None = None
-    required_form: FormName | None = None
-    fee_policy: FeePolicy | None = None
+    preferred_channel: Channel | None = Field(default=None, description="How the provider prefers to receive requests.")
+    required_form: FormName | None = Field(
+        default=None, description="The code of a form the provider insists on, such as LC-AUTH-1."
+    )
+    fee_policy: FeePolicy | None = Field(default=None, description="What the provider charges for records.")

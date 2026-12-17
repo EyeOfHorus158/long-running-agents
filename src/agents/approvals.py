@@ -25,7 +25,17 @@ def send_needs_approval(firm: Firm, playbook: Playbook) -> Callable[[ToolCallReq
     Returns:
         Callable[[ToolCallRequest], bool]: True to pause the call.
     """
-    ...
+    kinds = playbook.config.message_kinds
+    rules = firm.config.approvals.send_message
+
+    def when(request: ToolCallRequest) -> bool:
+        name = request.tool_call["args"].get("kind")
+        kind = kinds.get(name) if isinstance(name, str) else None
+        if kind is None:
+            return False  # an undeclared kind is refused by the tool's guard, so there is nothing to approve
+        return rules.get(f"{kind.to}.{name}", "auto") == "approve"
+
+    return when
 
 
 def portal_needs_approval(firm: Firm) -> Callable[[ToolCallRequest], bool]:
@@ -37,12 +47,17 @@ def portal_needs_approval(firm: Firm) -> Callable[[ToolCallRequest], bool]:
     Returns:
         Callable[[ToolCallRequest], bool]: True to pause the delegation.
     """
-    ...
+    submit_needs_approval = firm.config.approvals.send_message.get("provider.request", "auto") == "approve"
+
+    def when(request: ToolCallRequest) -> bool:
+        return submit_needs_approval and request.tool_call["args"].get("subagent_type") == "portal_submit"
+
+    return when
 
 
 def build_interrupt_on(
     firm: Firm, playbook: Playbook, tools: set[str], subagents: set[str]
-) -> dict[str, InterruptOnConfig]:
+) -> dict[str, bool | InterruptOnConfig]:
     """Build `interrupt_on` with keys only for tools present in this build.
 
     `send_message` approve, edit or reject when its predicate holds; `ask_firm` respond only;
@@ -55,6 +70,18 @@ def build_interrupt_on(
         subagents: the sub-agent names in this build.
 
     Returns:
-        dict[str, InterruptOnConfig]: the config passed to `create_deep_agent`.
+        dict[str, bool | InterruptOnConfig]: the config passed to `create_deep_agent`.
     """
-    ...
+    config: dict[str, bool | InterruptOnConfig] = {}
+    if "send_message" in tools:
+        config["send_message"] = {
+            "allowed_decisions": ["approve", "edit", "reject"],
+            "when": send_needs_approval(firm, playbook),
+        }
+    if "ask_firm" in tools:
+        config["ask_firm"] = {"allowed_decisions": ["respond"]}
+    if "pay_invoice" in tools:
+        config["pay_invoice"] = {"allowed_decisions": ["approve", "reject"]}
+    if "portal_submit" in subagents:
+        config["task"] = {"allowed_decisions": ["approve", "reject"], "when": portal_needs_approval(firm)}
+    return config

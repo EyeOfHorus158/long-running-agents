@@ -31,7 +31,8 @@ class OutboundDraft(StrictModel):
     """What the model supplies to `send_message`; `kind` is validated against the playbook's kinds."""
 
     kind: str
-    channel: Literal["email", "fax"] = "email"
+    channel: Literal["email", "fax"] | None = None
+    """None means the default from `helpers.messages.resolve_channel` (the provider's preferred channel)."""
     subject: str
     body: str
     form_name: str | None = None

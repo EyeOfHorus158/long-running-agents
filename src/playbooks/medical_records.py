@@ -131,13 +131,15 @@ class MedicalRecords(Playbook):
         if result.status != "records_uploaded":
             return
         if not result.document_ids:
-            raise GuardError("records_uploaded needs the ids of the documents you uploaded")
+            raise GuardError("records_uploaded needs document ids", "list the ids of the documents you uploaded")
         uploaded = {
             DocumentUploaded.model_validate(e.payload).doc_id for e in events if e.type == EventType.DOCUMENT_UPLOADED
         }
         missing = [doc for doc in result.document_ids if doc not in uploaded]
         if missing:
-            raise GuardError(f"these documents were never uploaded: {missing}; call upload_document first")
+            raise GuardError(
+                f"these documents were never uploaded: {missing}", "call upload_document for each, then submit again"
+            )
 
     def deadline_outcome(self, task: Task, progress: BaseModel) -> BaseModel:
         """Build a `blocked` outcome whose summary lists what was tried."""
