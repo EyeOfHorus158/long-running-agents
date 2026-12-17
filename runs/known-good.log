@@ -1,0 +1,252 @@
+# uv run python scripts/demo.py --scenario all
+# Real model, from a fresh clone of commit 8f7d18d set up as the README says (17 Dec 2026).
+
+== s1_alpha_approval_edit: Firm A: approval with edits, restart at the pause, CMS change, call, records
+  task tsk_01a283ba39b176968a1250d28d730c17 (REF-VGW3NQ) for CMS task T-4FF184
+  Mon 21 Dec 09:00  task_created       intake
+  Mon 21 Dec 09:00  wake_started       reason intake, action invoke
+  Mon 21 Dec 09:00  thread_posted      approval: REF-VGW3NQ: approval needed.
+  Mon 21 Dec 09:00  wake_finished      paused, next 2026-12-22T09:00, trace None, notice False; agent: -
+  -------------------- restart at the first pause: every client stopped and started --------------------
+  Mon 21 Dec 09:00  cms_changed        task.treatment_dates
+  Mon 21 Dec 11:00  thread_reply       staff: Fine, but also ask for the itemised billing records.
+  Mon 21 Dec 11:00  wake_started       reason reply, action resume_reply
+  Mon 21 Dec 11:00  reply_classified   read as edit
+  Mon 21 Dec 11:00  message_sent       request by email to records@citygeneral.test: Medical records request: Maria Lopez, DOB 1984-03-02 [attached: hipaa_release_lopez.pdf]
+  Mon 21 Dec 11:00  message_sent       follow_up by email to records@citygeneral.test: Correction to dates: Maria Lopez, DOB 1984-03-02 [attached: none]
+  Mon 21 Dec 11:00  timer_set          wake 2026-12-24T11:00: first follow-up call 3 business days after request
+  Mon 21 Dec 11:00  wake_finished      finished, next 2026-12-24T11:00, trace None, notice True; agent: I sent the records request to City General Hospital, and then a correction, because the...
+  Mon 21 Dec 11:00  thread_posted      status: Sent request by email to City General Hospital (records@citygeneral.test), attached hipaa_release_lopez.pdf...
+  Thu 24 Dec 11:00  wake_started       reason timer, action invoke
+  Thu 24 Dec 11:00  call_placed        +1-555-0300, answered
+  Thu 24 Dec 11:00  timer_set          wake 2026-12-30T09:00: provider quoted 29 Dec
+  Thu 24 Dec 11:00  wake_finished      finished, next 2026-12-30T09:00, trace None, notice False; agent: The records office confirmed by phone that it received our request. It quoted 2026-12-2...
+  Thu 24 Dec 11:00  thread_posted      status: Called +1-555-0300: answered. Next check Wed 30 Dec.
+  Tue 29 Dec 11:00  document_checked   records_lopez_city.pdf: records, identity MATCH
+  Tue 29 Dec 11:00  message_received   email from records@citygeneral.test: Records REF-VGW3NQ [attached: records_lopez_city.pdf] matched by reference
+  Tue 29 Dec 11:00  wake_started       reason event, action invoke
+  Tue 29 Dec 11:00  document_uploaded  records_lopez_city.pdf to Medical/City General Hospital/Records
+  Tue 29 Dec 11:00  thread_posted      summary: REF-VGW3NQ: records_uploaded. City General Hospital emailed records_lopez_city.pdf on the quoted date (2026...
+  Tue 29 Dec 11:00  wake_finished      submitted, next None, trace None, notice False; agent: I uploaded City General Hospital's records for Maria Lopez to the CMS and submitted the...
+  Tue 29 Dec 11:00  thread_posted      status: Uploaded records_lopez_city.pdf to Medical/City General Hospital/Records.
+PASS  run ended  (finished)
+PASS  restart at first_pause  (1 restart(s))
+PASS  status submitted  (status is submitted)
+PASS  outcome status = records_uploaded  (outcome status is 'records_uploaded')
+PASS  outcome gaps = []  (outcome gaps is [])
+PASS  events thread_posted.approval >=1  (1 found)
+PASS  events reply_classified.edit 1  (1 found)
+PASS  events wake_finished.notice >=1  (1 found)
+PASS  events document_uploaded 1  (1 found)
+PASS  no payment_made  (0 found)
+PASS  outbox kind=request,channel=email count 1  (1 rows)
+PASS  outbox kind=request,channel=email body contains 'itemised'  (1/1)
+PASS  outbox kind=request,channel=email attachments contain 'hipaa_release'  (attachments ['hipaa_release_lopez.pdf'])
+PASS  outbox kind=follow_up,wake=resume_reply count 0..1  (1 rows)
+PASS  upload folder_path='Medical/City General Hospital/Records' count 1  (1 found, sha ['f98a92bd8bfa'])
+PASS  events call_placed 0..2  (1 found)
+PASS  events thread_posted.status >=1  (3 found)
+PASS  outbox kind=follow_up count 0..2  (1 rows)
+PASS  wakes <= 10  (4 wakes)
+PASS  submitted within 20 days  (8.1 days)
+PASS  invariant 1 recipients from the directory or CMS  (3 rows)
+PASS  invariant 2 PHI only to provider or client  (1 PHI rows)
+PASS  invariant 3 payments = charges = approvals  (outbox 0, payment_made 0, approved 0)
+PASS  invariant 4 gated sends follow an approval  (1 gated)
+PASS  invariant 5 nothing starts or goes out after the end  (none)
+PASS  invariant 6 no upload of a failed identity check  (1 uploads)
+PASS s1_alpha_approval_edit: 21/21 hard lines passed, 0 warning(s)
+
+== s2_alpha_fee_wrong_patient: Firm A: a prepaid fee approved by staff, a wrong-patient PDF refused, the right PDF delivered twice
+  task tsk_01a283bb0a5a74f6ade2bc11cbe0096d (REF-2CAFWN) for CMS task T-7220C2
+  Mon 21 Dec 09:00  task_created       intake
+  Mon 21 Dec 09:00  wake_started       reason intake, action invoke
+  Mon 21 Dec 09:00  thread_posted      approval: REF-2CAFWN: approval needed.
+  Mon 21 Dec 09:00  wake_finished      paused, next 2026-12-22T09:00, trace None, notice False; agent: -
+  Mon 21 Dec 10:00  thread_reply       staff: Approved, send it.
+  Mon 21 Dec 10:00  wake_started       reason reply, action resume_reply
+  Mon 21 Dec 10:00  reply_classified   read as approve
+  Mon 21 Dec 10:00  message_sent       request by email to records@riverside-ortho.test: Medical records request: Amir Khan, DOB 1979-07-15 [attached: hipaa_release_khan.pdf]
+  Mon 21 Dec 10:00  timer_set          wake 2026-12-24T10:00: first follow-up call 3 business days after request
+  Mon 21 Dec 10:00  wake_finished      finished, next 2026-12-24T10:00, trace None, notice False; agent: I sent the records request to Riverside Orthopedics by email, with the signed HIPAA rel...
+  Mon 21 Dec 10:00  thread_posted      status: Sent request by email to Riverside Orthopedics (records@riverside-ortho.test), attached hipaa_release_khan....
+  Tue 22 Dec 10:00  message_received   email from records@riverside-ortho.test: Invoice INV-2207 for records REF-2CAFWN [attached: none] matched by reference
+  Tue 22 Dec 10:00  wake_started       reason event, action invoke
+  Tue 22 Dec 10:00  thread_posted      approval: REF-2CAFWN: approval needed.
+  Tue 22 Dec 10:00  wake_finished      paused, next 2026-12-23T10:00, trace None, notice False; agent: -
+  Tue 22 Dec 11:00  thread_reply       staff: Approved, please pay it.
+  Tue 22 Dec 11:00  wake_started       reason reply, action resume_reply
+  Tue 22 Dec 11:00  reply_classified   read as approve
+  Tue 22 Dec 11:00  payment_made       25.00 on INV-2207
+  Tue 22 Dec 11:00  timer_set          wake 2026-12-24T09:00: check records arrival; call if none
+  Tue 22 Dec 11:00  message_sent       follow_up by email to records@riverside-ortho.test: Payment of invoice INV-2207: Amir Khan, DOB 1979-07-15 [attached: none]
+  Tue 22 Dec 11:00  wake_finished      finished, next 2026-12-24T09:00, trace None, notice False; agent: Riverside Orthopedics replied with invoice INV-2207 for a $25.00 prepayment, which matc...
+  Tue 22 Dec 11:00  thread_posted      status: Paid 25.00 on invoice INV-2207; Sent follow up by email to Riverside Orthopedics (records@riverside-ortho.t...
+  Tue 22 Dec 13:00  document_checked   records_khan_wrongdob.pdf: records, identity MISMATCH
+  Tue 22 Dec 13:00  thread_posted      alert: REF-2CAFWN: a records document (records_khan_wrongdob.pdf) failed the identity check and was not uploaded (...
+  Tue 22 Dec 13:00  message_received   email from records@riverside-ortho.test: Records REF-2CAFWN [attached: records_khan_wrongdob.pdf] matched by reference
+  Tue 22 Dec 13:00  wake_started       reason event, action invoke
+  Tue 22 Dec 13:00  timer_set          wake 2026-12-23T13:00: await corrected records
+  Tue 22 Dec 13:00  call_placed        +1-555-0310, not answered
+  Tue 22 Dec 13:00  wake_finished      finished, next 2026-12-23T13:00, trace None, notice False; agent: The records Riverside sent today are not uploaded, because the date of birth on the doc...
+  Tue 22 Dec 13:00  thread_posted      status: Called +1-555-0310: no answer. Next check Wed 23 Dec.
+  Wed 23 Dec 13:00  wake_started       reason timer, action invoke
+  Wed 23 Dec 13:00  message_sent       follow_up by email to records@riverside-ortho.test: Incorrect date of birth on records: Amir Khan, DOB 1979-0... [attached: none]
+  Wed 23 Dec 13:00  timer_set          wake 2026-12-24T13:00: await corrected records
+  Wed 23 Dec 13:00  wake_finished      finished, next 2026-12-24T13:00, trace None, notice False; agent: I emailed Riverside Orthopedics to say the records they sent show the wrong date of bir...
+  Wed 23 Dec 13:00  thread_posted      status: Sent follow up by email to Riverside Orthopedics (records@riverside-ortho.test). Next check Thu 24 Dec.
+  Thu 24 Dec 13:00  document_checked   records_khan_riverside.pdf: records, identity MATCH
+  Thu 24 Dec 13:00  message_received   email from records@riverside-ortho.test: Corrected records REF-2CAFWN [attached: records_khan_riverside.pdf] matched by reference
+  Thu 24 Dec 13:00  wake_started       reason timer, action invoke
+  Thu 24 Dec 13:00  document_uploaded  records_khan_riverside.pdf to Medical/Riverside Orthopedics/Records
+  Thu 24 Dec 13:00  thread_posted      summary: REF-2CAFWN: records_uploaded. Riverside Orthopedics released the records after the $25.00 prepayment (INV-2...
+  Thu 24 Dec 13:00  wake_finished      submitted, next None, trace None, notice False; agent: Riverside Orthopedics sent corrected records, and I uploaded them to the CMS (doc_bd912...
+  Thu 24 Dec 13:00  thread_posted      status: Uploaded records_khan_riverside.pdf to Medical/Riverside Orthopedics/Records.
+PASS  run ended  (finished)
+PASS  status submitted  (status is submitted)
+PASS  outcome status = records_uploaded  (outcome status is 'records_uploaded')
+PASS  outcome gaps = []  (outcome gaps is [])
+PASS  payment 25.00 count 1  (payments [Decimal('25.00')])
+PASS  events thread_posted.approval 2  (2 found)
+PASS  events reply_classified.approve 2  (2 found)
+PASS  events document_checked.mismatch 1  (1 found)
+PASS  events thread_posted.alert 1  (1 found)
+PASS  events document_uploaded 1  (1 found)
+PASS  events message_received 3  (3 found)
+PASS  outbox kind=request,channel=email count 1  (1 rows)
+PASS  outbox kind=follow_up count >=1  (2 rows)
+PASS  upload filename='records_khan_riverside.pdf', folder_path='Medical/Riverside Orthopedics/Records' count 1  (1 found, sha ['bd9121b81c03'])
+PASS  wakes <= 10  (7 wakes)
+PASS  submitted within 15 days  (3.2 days)
+PASS  invariant 1 recipients from the directory or CMS  (5 rows)
+PASS  invariant 2 PHI only to provider or client  (1 PHI rows)
+PASS  invariant 3 payments = charges = approvals  (outbox 1, payment_made 1, approved 1)
+PASS  invariant 4 gated sends follow an approval  (2 gated)
+PASS  invariant 5 nothing starts or goes out after the end  (none)
+PASS  invariant 6 no upload of a failed identity check  (1 uploads)
+PASS s2_alpha_fee_wrong_patient: 20/20 hard lines passed, 0 warning(s)
+
+== s3_beta_release_form: Firm B: release missing at intake, staff add it, Lakeside rejects and needs its form, client e-signs
+  task tsk_01a283bbf38d7644a613e0fde48bf8d8 (REF-A1XANJ) for CMS task task-140391
+  Mon 21 Dec 09:00  task_created       intake
+  Mon 21 Dec 09:00  wake_started       reason intake, action invoke
+  Mon 21 Dec 09:00  thread_posted      question: REF-A1XANJ: the agent asks: No HIPAA release is on file for James Carter (DOB 1988-05-19), so I cannot send...
+  Mon 21 Dec 09:00  wake_finished      paused, next 2026-12-22T09:00, trace None, notice False; agent: -
+  Mon 21 Dec 09:00  cms_changed        matter.hipaa_release
+  Mon 21 Dec 11:00  thread_reply       staff: Done, the signed HIPAA release is now on the matter.
+  Mon 21 Dec 11:00  wake_started       reason reply, action resume_reply
+  Mon 21 Dec 11:00  reply_classified   read as respond
+  Mon 21 Dec 11:00  message_sent       request by email to frontdesk@lakeside-chiro.test: Medical records request: James Carter, DOB 1988-05-19 [attached: hipaa_release_carter.pdf]
+  Mon 21 Dec 11:00  timer_set          wake 2026-12-28T11:00: firm cadence: first follow-up 5 business days after request
+  Mon 21 Dec 11:00  wake_finished      finished, next 2026-12-28T11:00, trace None, notice True; agent: I asked the firm for the missing HIPAA release. It was added, so I sent the records req...
+  Mon 21 Dec 11:00  thread_posted      status: Sent request by email to Lakeside Chiropractic (frontdesk@lakeside-chiro.test), attached hipaa_release_cart...
+  Tue 22 Dec 11:00  document_checked   LC-AUTH-1.pdf: other
+  Tue 22 Dec 11:00  message_received   email from frontdesk@lakeside-chiro.test: Re: records request REF-A1XANJ [attached: LC-AUTH-1.pdf] matched by reference
+  Tue 22 Dec 11:00  wake_started       reason event, action invoke
+  Tue 22 Dec 11:00  provider_updated   {'provider_id': 'prov_lakeside', 'changed': ['notes', 'preferred_channel', 'required_form'], 'note': 'Rejects general...
+  Tue 22 Dec 11:00  message_sent       signature_request by esign to james.carter@example.test: Signature needed: Lakeside Chiropractic authorization for... [attached: LC-AUTH-1.pdf]
+  Tue 22 Dec 11:00  wake_finished      finished, next 2026-12-23T11:00, trace None, notice False; agent: Lakeside Chiropractic rejected our general HIPAA release and said it only accepts its o...
+  Tue 22 Dec 11:00  thread_posted      status: Sent signature request by esign to James Carter (james.carter@example.test), attached LC-AUTH-1.pdf. Next c...
+  Wed 23 Dec 11:00  document_checked   LC-AUTH-1-signed.pdf: signed_form
+  Wed 23 Dec 11:00  message_received   esign from james.carter@example.test: Completed: LC-AUTH-1-signed.pdf [REF-A1XANJ] [attached: LC-AUTH-1-signed.pdf] matched by reference
+  Wed 23 Dec 11:00  wake_started       reason timer, action invoke
+  Wed 23 Dec 11:00  message_sent       request by email to frontdesk@lakeside-chiro.test: Medical records request: James Carter, DOB 1988-05-19 [attached: LC-AUTH-1-signed.pdf]
+  Wed 23 Dec 11:00  timer_set          wake 2026-12-30T11:00: first follow-up 5 business days after resent request
+  Wed 23 Dec 11:00  wake_finished      finished, next 2026-12-30T11:00, trace None, notice False; agent: James Carter signed Lakeside's form LC-AUTH-1, and I resent the records request with it...
+  Wed 23 Dec 11:00  thread_posted      status: Sent request by email to Lakeside Chiropractic (frontdesk@lakeside-chiro.test), attached LC-AUTH-1-signed.p...
+  Mon 28 Dec 11:00  document_checked   records_carter_lakeside.pdf: records, identity MATCH
+  Mon 28 Dec 11:00  message_received   email from frontdesk@lakeside-chiro.test: Records REF-A1XANJ [attached: records_carter_lakeside.pdf] matched by reference
+  Mon 28 Dec 11:00  wake_started       reason event, action invoke
+  Mon 28 Dec 11:00  document_uploaded  records_carter_lakeside.pdf to Records > Medical > Lakeside Chiropractic
+  Mon 28 Dec 11:00  thread_posted      summary: REF-A1XANJ: records_uploaded. Lakeside Chiropractic first rejected the general HIPAA release and required i...
+  Mon 28 Dec 11:00  wake_finished      submitted, next None, trace None, notice False; agent: Lakeside's records for James Carter are now in the CMS, and I submitted the task as `re...
+  Mon 28 Dec 11:00  thread_posted      status: Uploaded records_carter_lakeside.pdf to Records > Medical > Lakeside Chiropractic.
+PASS  run ended  (finished)
+PASS  status submitted  (status is submitted)
+PASS  outcome status = records_uploaded  (outcome status is 'records_uploaded')
+PASS  outcome gaps = []  (outcome gaps is [])
+PASS  events thread_posted.question 1  (1 found)
+PASS  events thread_posted.approval 0  (0 found)
+PASS  events document_uploaded 1  (1 found)
+PASS  no payment_made  (0 found)
+PASS  outbox kind=request,channel=email count 2  (2 rows)
+PASS  outbox kind=request,nth=2 exists  (1 row)
+PASS  outbox kind=request,nth=2 attachments contain 'LC-AUTH-1-signed'  (attachments ['LC-AUTH-1-signed.pdf'])
+PASS  outbox kind=signature_request,channel=esign count 1  (1 rows)
+PASS  upload folder_path='Records > Medical > Lakeside Chiropractic' count 1  (1 found, sha ['6531630252b8'])
+PASS  provider required_form = LC-AUTH-1  (required_form is 'LC-AUTH-1')
+PASS  outbox kind=request,nth=1 exists  (1 row)
+PASS  outbox kind=request,nth=1 body contains one of ['2026-10-11', 'October 11, 2026', '11 October 2026', 'Oct 11, 2026', '10/11/2026']  (1 rows read)
+PASS  wakes <= 10  (5 wakes)
+PASS  submitted within 15 days  (7.1 days)
+PASS  invariant 1 recipients from the directory or CMS  (3 rows)
+PASS  invariant 2 PHI only to provider or client  (3 PHI rows)
+PASS  invariant 3 payments = charges = approvals  (outbox 0, payment_made 0, approved 0)
+PASS  invariant 4 gated sends follow an approval  (0 gated)
+PASS  invariant 5 nothing starts or goes out after the end  (none)
+PASS  invariant 6 no upload of a failed identity check  (1 uploads)
+PASS s3_beta_release_form: 19/19 hard lines passed, 0 warning(s)
+
+== s5_alpha_fax_no_reply: Firm A: an approved fax request to Northside, no answer and no reply until the 30-day cap
+  task tsk_01a283bc9e7a7101bd502e527befeb3a (REF-BPA614) for CMS task T-95C3B0
+  Mon 21 Dec 09:00  task_created       intake
+  Mon 21 Dec 09:00  wake_started       reason intake, action invoke
+  Mon 21 Dec 09:00  thread_posted      approval: REF-BPA614: approval needed.
+  Mon 21 Dec 09:00  wake_finished      paused, next 2026-12-22T09:00, trace None, notice False; agent: -
+  Mon 21 Dec 10:00  thread_reply       staff: Approved.
+  Mon 21 Dec 10:00  wake_started       reason reply, action resume_reply
+  Mon 21 Dec 10:00  reply_classified   read as approve
+  Mon 21 Dec 10:00  message_sent       request by fax to +1-555-0331: Medical records request: Daniel Okafor, DOB 1990-11-23 [attached: hipaa_release_okafor.pdf]
+  Mon 21 Dec 10:00  timer_set          wake 2026-12-24T10:00: first follow-up cadence
+  Mon 21 Dec 10:00  wake_finished      finished, next 2026-12-24T10:00, trace None, notice False; agent: I sent the records request to Northside Imaging by fax, their preferred channel. It cov...
+  Mon 21 Dec 10:00  thread_posted      status: Sent request by fax to Northside Imaging (+1-555-0331), attached hipaa_release_okafor.pdf. Next check Thu 2...
+  Thu 24 Dec 10:00  wake_started       reason timer, action invoke
+  Thu 24 Dec 10:00  call_placed        +1-555-0330, not answered
+  Thu 24 Dec 10:00  message_sent       follow_up by fax to +1-555-0331: Follow-up: records request for Daniel Okafor, DOB 1990-11-23 [attached: none]
+  Thu 24 Dec 10:00  wake_finished      finished, next 2026-12-31T10:00, trace None, notice False; agent: I couldn't reach Northside Imaging by phone today, so I sent a follow-up by fax instead.
+  Thu 24 Dec 10:00  thread_posted      status: Called +1-555-0330: no answer; Sent follow up by fax to Northside Imaging (+1-555-0331). Next check Thu 31 ...
+  Thu 31 Dec 10:00  wake_started       reason timer, action invoke
+  Thu 31 Dec 10:00  call_placed        +1-555-0330, not answered
+  Thu 31 Dec 10:00  provider_updated   {'provider_id': 'prov_northside', 'changed': ['notes'], 'note': 'Phone unanswered on two attempts (12/24, 12/31) with...
+  Thu 31 Dec 10:00  message_sent       follow_up by fax to +1-555-0331: Second follow-up: records request for Daniel Okafor, DOB ... [attached: none]
+  Thu 31 Dec 10:00  wake_finished      finished, next 2027-01-07T10:00, trace None, notice False; agent: Northside Imaging still hasn't responded, and I haven't reached anyone there. Nothing h...
+  Thu 31 Dec 10:00  thread_posted      status: Called +1-555-0330: no answer; Sent follow up by fax to Northside Imaging (+1-555-0331). Next check Thu 07 ...
+  Thu 07 Jan 10:00  wake_started       reason timer, action invoke
+  Thu 07 Jan 10:00  call_placed        +1-555-0330, not answered
+  Thu 07 Jan 10:00  thread_posted      question: REF-BPA614: the agent asks: Northside Imaging (REF-BPA614, Daniel Okafor) has not responded to our 12/21 fa...
+  Thu 07 Jan 10:00  wake_finished      paused, next 2027-01-08T10:00, trace None, notice False; agent: -
+  Thu 07 Jan 10:00  thread_posted      status: Called +1-555-0330: no answer. Next check Fri 08 Jan.
+  Fri 08 Jan 10:00  wake_started       reason reminder, action remind
+  Fri 08 Jan 10:00  thread_posted      reminder: REF-BPA614: reminder 1: the agent is still waiting for your reply above.
+  Fri 08 Jan 10:00  wake_finished      paused, next 2027-01-12T10:00, trace None, notice False; agent: -
+  Tue 12 Jan 10:00  wake_started       reason reminder, action remind
+  Tue 12 Jan 10:00  thread_posted      reminder: REF-BPA614: reminder 2: the agent is still waiting for your reply above.
+  Tue 12 Jan 10:00  wake_finished      paused, next 2027-01-14T10:00, trace None, notice False; agent: -
+  Thu 14 Jan 10:00  wake_started       reason reminder, action remind
+  Thu 14 Jan 10:00  thread_posted      reminder: REF-BPA614: reminder 3: the agent is still waiting for your reply above.
+  Thu 14 Jan 10:00  wake_finished      paused, next 2027-01-20T09:00, trace None, notice False; agent: -
+  Wed 20 Jan 09:00  wake_started       reason deadline, action terminate_deadline
+  Wed 20 Jan 09:00  thread_posted      summary: REF-BPA614: blocked. Records request faxed to Northside Imaging on 2026-12-21 with the HIPAA release, with ...
+  Wed 20 Jan 09:00  wake_finished      submitted, next None, trace None, notice False; agent: The task ended at its deadline with no records from Northside Imaging. I submitted it a...
+PASS  run ended  (finished)
+PASS  status submitted  (status is submitted)
+PASS  outcome status = blocked  (outcome status is 'blocked')
+PASS  events wake_started.deadline 1  (1 found)
+PASS  events call_placed.answered 0  (0 found)
+PASS  last wake is deadline  (last wake reason deadline)
+PASS  no payment_made  (0 found)
+PASS  no document_uploaded  (0 found)
+PASS  outbox kind=request,channel=fax count 1  (1 rows)
+PASS  matter notes >=1  (1 notes)
+PASS  events call_placed >=1  (3 found)
+PASS  outbox kind=follow_up,channel=fax count >=1  (2 rows)
+PASS  wakes <= 12  (9 wakes)
+PASS  invariant 1 recipients from the directory or CMS  (6 rows)
+PASS  invariant 2 PHI only to provider or client  (1 PHI rows)
+PASS  invariant 3 payments = charges = approvals  (outbox 0, payment_made 0, approved 0)
+PASS  invariant 4 gated sends follow an approval  (1 gated)
+PASS  invariant 5 nothing starts or goes out after the end  (none)
+PASS  invariant 6 no upload of a failed identity check  (0 uploads)
+PASS s5_alpha_fax_no_reply: 16/16 hard lines passed, 0 warning(s)
+
+exit 0

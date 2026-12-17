@@ -16,3 +16,6 @@ BLIND-*.md
 
 # Runtime data
 var/
+
+# The committed known-good run (a global *.log rule would hide it)
+!runs/known-good.log
