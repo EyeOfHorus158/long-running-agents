@@ -1,19 +1,25 @@
 """One command for every checkpoint check (decision 74).
 
 Runs the import check, `ruff check`, `ruff format --check`, `mypy` (strict), `radon cc -n D` (which must
-print nothing) and the 200-line cap on every Python file under `src`, `integrations` and `scripts`.
+print nothing), the 200-line cap on every Python file under `src`, `integrations` and `scripts`, and a parse of
+every SKILL.md frontmatter (decision 85: DeepAgents drops a skill with invalid frontmatter without an error).
 Prints PASS or FAIL per check, with the output of each failure, and exits non-zero on any failure.
 
 Run from the repository root: `uv run python scripts/check.py`.
 """
 
+import re
 import subprocess
 import sys
 from pathlib import Path
 
+import yaml
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 LINE_CAP = 200
 LINE_CAP_DIRS = ("src", "integrations", "scripts")
+SKILLS_DIR = REPO_ROOT / "skills"
+SKILL_NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
 COMMANDS: dict[str, list[str]] = {
     "import": ["uv", "run", "python", "-c", "import src.main, integrations.base"],
@@ -56,6 +62,37 @@ def over_line_cap() -> list[str]:
     return found
 
 
+def skill_frontmatter_errors() -> list[str]:
+    """List every SKILL.md whose frontmatter would not load.
+
+    Each needs YAML frontmatter with `name` and `description`. A playbook skill (loaded by DeepAgents) also
+    needs a name equal to its folder in lowercase letters, digits and single hyphens (decision 62); sub-agent
+    files are read as system prompts, so their folders keep underscores.
+
+    Returns:
+        list[str]: "path: problem" for each bad file, empty when all load.
+    """
+    errors = []
+    for path in sorted(SKILLS_DIR.rglob("SKILL.md")):
+        where = path.relative_to(REPO_ROOT).as_posix()
+        parts = path.read_text(encoding="utf-8").split("---", 2)
+        if len(parts) < 3 or parts[0].strip():
+            errors.append(f"{where}: no frontmatter between --- lines")
+            continue
+        try:
+            meta = yaml.safe_load(parts[1])
+        except yaml.YAMLError as exc:
+            errors.append(f"{where}: frontmatter is not valid YAML ({str(exc).splitlines()[0]})")
+            continue
+        if not isinstance(meta, dict) or not meta.get("name") or not meta.get("description"):
+            errors.append(f"{where}: frontmatter needs a name and a description")
+            continue
+        playbook = path.parent.parent.name == "playbooks"
+        if playbook and (meta["name"] != path.parent.name or not SKILL_NAME.match(str(meta["name"]))):
+            errors.append(f"{where}: name must equal its folder, in lowercase letters, digits and single hyphens")
+    return errors
+
+
 def main() -> int:
     """Run every check and print a line per check.
 
@@ -74,6 +111,11 @@ def main() -> int:
     for line in long_files:
         print(f"  {line}")
     failures += bool(long_files)
+    bad_skills = skill_frontmatter_errors()
+    print(f"{'PASS' if not bad_skills else 'FAIL'}  skill frontmatter")
+    for line in bad_skills:
+        print(f"  {line}")
+    failures += bool(bad_skills)
     print(f"\n{'all checks passed' if not failures else f'{failures} check(s) failed'}")
     return 1 if failures else 0
 
