@@ -1,0 +1,2 @@
+# Fixture PDFs are byte-exact inputs: a document's id is its SHA-256, so git must never convert line endings in them.
+*.pdf binary
