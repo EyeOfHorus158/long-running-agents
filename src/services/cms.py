@@ -4,6 +4,7 @@ The local copy of CMS facts is `replica.py`. Every write here is idempotent by k
 wake never posts or uploads twice.
 """
 
+from datetime import datetime
 from typing import Any, Literal
 
 from integrations.base import CmsAdapter
@@ -13,7 +14,7 @@ from src.config.errors import GuardError
 from src.helpers.wakes import render_digest
 from src.models.cms import FreshFacts, ThreadMessage
 from src.models.events import EventType, ThreadPosted, ThreadPurpose
-from src.models.tasks import Task
+from src.models.tasks import OPEN, Task
 from src.playbooks import Playbook
 from src.services import events, replica
 from src.services.providers import map_cms_provider
@@ -28,16 +29,22 @@ def _cms(firm_id: str) -> CmsAdapter:
 async def recheck(task: Task, need: set[RecheckNeed]) -> FreshFacts:
     """Re-read the CMS without the cache right before a side effect and check what `need` names.
 
+    "task_open" is always checked, on both sides: the platform task has not ended (submitted, cancelled or
+    past its deadline), so nothing goes out after `submit_task` in the same wake or from the deadline wake's
+    resume of a paused run (decision 90); and the CMS task is still open.
+
     Args:
-        task: the task about to act.
+        task: the task about to act, read fresh by the caller.
         need: the facts the action depends on; "task_open" is always checked.
 
     Returns:
         FreshFacts: the fresh records.
 
     Raises:
-        GuardError: when the task is closed, the provider or client changed, or a needed fact is missing.
+        GuardError: when the task has ended or is closed, the provider or client changed, or a needed fact is
+            missing.
     """
+    _require_live(task, get_clock().now())
     if task.cms_task_id is None:
         raise RuntimeError(f"task {task.id} has no CMS task to re-check against")
     cms = _cms(task.firm_id)
@@ -87,6 +94,20 @@ async def recheck(task: Task, need: set[RecheckNeed]) -> FreshFacts:
                 "ask the firm for it with ask_firm",
             )
     return FreshFacts(task_open=True, task=fresh, provider_id=provider_id, matter=matter, contact=contact)
+
+
+def _require_live(task: Task, now: datetime) -> None:
+    """Refuse a side effect once the platform task has ended: submitted, cancelled, or at its deadline."""
+    if task.status not in OPEN:
+        raise GuardError(
+            f"task {task.id} is already {task.status.value}; nothing more goes out for it",
+            "record anything left in your brief and end the wake",
+        )
+    if task.deadline_at is not None and now >= task.deadline_at:
+        raise GuardError(
+            f"task {task.id} reached its deadline ({task.deadline_at:%Y-%m-%d %H:%M} UTC); nothing more goes out",
+            "record what happened in your brief and end the wake",
+        )
 
 
 async def post_to_thread(task: Task, purpose: ThreadPurpose, text: str, key: str, **meta: Any) -> str:

@@ -69,6 +69,7 @@ class StubChannel:
             "body": msg.body,
             "attachments": [a.filename for a in msg.attachments],
             "thread_id": thread_id,
+            "tag": msg.tag,
         }
         message_id, duplicate = await write_outbox(self.store, self.channel, msg.recipient, payload, key)
         if duplicate:

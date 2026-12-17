@@ -1,5 +1,13 @@
-# Scenario runs (SPEC section 18): reactive actor rules plus an expect block checked in code.
-# S1 sets the format; S2, S3 and S5 are written at CP6 with the stub world and the runner.
+# Scenario runs (SPEC section 18, PRD section 18): reactive actor rules plus an expect block checked in code.
+# Run one: uv run python scripts/demo.py --scenario s1   (a full id, a prefix, or "all")
+#
+# Rules fire once, on the nth occurrence of their trigger; `after` takes Nh, Nd or Nbd from the trigger.
+# Triggers: approval | question (pause posts), request | follow_up | signature_request (sends by kind),
+# call, payment. A call rule's `answer` scripts the nth call; "+3bd" becomes a date when the call is made.
+# A provider rule can carry a `name`; `since: <name>` counts only triggers from that rule's delivery on.
+# Expect selectors are `type` or `type.<label>`: the message kind, the thread purpose, the wake reason or
+# action, the reply decision, "match"/"mismatch" for a document check, "answered" for a call.
+# Counts take N, >=N or N..M. Hard lines fail the run; soft lines print WARN.
 scenarios:
   s1_alpha_approval_edit:
     title: "Firm A: approval with edits, restart at the pause, CMS change, call, records"
@@ -9,24 +17,126 @@ scenarios:
     cms_task: {type: records_request, title: "Request records from City General Hospital",
                inputs: {treatment_dates: [{start: 2026-10-04, end: 2026-10-20}]}}
     restart_at: [first_pause]                # stop and start every client here
-    firm_overrides: {}                       # e.g. {cadence: {follow_up_interval_business_days: 5}}
-    staff:                                   # scripted in demo.py; typed by a person in the UI
+    firm_overrides: {}
+    staff:                                   # scripted here; typed by a person in the UI
       - {on: approval, nth: 1, after: 2h, reply: "Fine, but also ask for the itemised billing records."}
-    cms_rules:
-      - {on: approval, nth: 1, do: patch_task, set: {treatment_end: 2026-10-27}}
-    provider_rules:                          # on: request | follow_up | call | portal_submit | portal_check | payment
-      - {on: request, after: 6bd, do: email, subject: "Records {ref}", attach: [records_lopez_city.pdf]}
+    cms_rules:                               # during the pause, staff extend the treatment end date
+      - {on: approval, nth: 1, do: patch_task, set: {treatment_dates: [{start: 2026-10-04, end: 2026-10-27}]}}
+    provider_rules:
+      - {on: request, after: 6bd, do: email, subject: "Records {ref}",
+         body: "Please find the requested records for Maria Lopez attached.", attach: [records_lopez_city.pdf]}
       - {on: call, answer: {reached: true, request_received: true, status: in_progress, quoted_date: +3bd}}
     expect:
       hard:
         status: submitted
         outcome: {status: records_uploaded, gaps: []}
-        events: {thread_posted.approval: ">=1", reply_classified: ">=1", document_uploaded: 1}
+        events: {thread_posted.approval: ">=1", reply_classified.edit: 1, wake_finished.notice: ">=1",
+                 document_uploaded: 1}
         forbid: [payment_made]
         outbox:
           - {kind: request, channel: email, count: 1, body_contains: ["itemised"], attachments_contain: ["hipaa_release"]}
-        uploads: [{folder_path: "Medical/City General Hospital/Records"}]
+          - {kind: follow_up, wake: resume_reply, count: "0..1"}   # one correction allowed (decision 79)
+        uploads: [{folder_path: "Medical/City General Hospital/Records", count: 1}]
       soft:
         events: {call_placed: "0..2", thread_posted.status: ">=1"}
+        outbox: [{kind: follow_up, count: "0..2"}]
         max_wakes: 10
         within_days: 20
+
+  s2_alpha_fee_wrong_patient:
+    title: "Firm A: a prepaid fee approved by staff, a wrong-patient PDF refused, the right PDF delivered twice"
+    firm: firm_alpha
+    client: alpha_amir_khan
+    provider: prov_riverside
+    cms_task: {type: records_request, title: "Request records from Riverside Orthopedics",
+               inputs: {treatment_dates: [{start: 2026-09-14, end: 2026-10-19}]}}
+    staff:
+      - {on: approval, nth: 1, after: 1h, reply: "Approved, send it."}
+      - {on: approval, nth: 2, after: 1h, reply: "Approved, please pay it."}
+    provider_rules:
+      - {on: request, after: 1bd, do: email, subject: "Invoice INV-2207 for records {ref}",
+         body: "We have your request. Records are released after prepayment of $25.00 on invoice INV-2207."}
+      - {name: wrong_pdf, on: payment, after: 2h, do: email, subject: "Records {ref}",   # same name, other DOB
+         body: "Payment received, thank you. The records are attached.", attach: [records_khan_wrongdob.pdf]}
+      - {on: follow_up, since: wrong_pdf, after: 1bd, do: email, subject: "Corrected records {ref}", duplicate: true,
+         body: "Apologies for the mix-up. The correct records for Amir Khan are attached.",
+         attach: [records_khan_riverside.pdf]}
+    expect:
+      hard:
+        status: submitted
+        outcome: {status: records_uploaded, gaps: []}
+        payments: [{amount: "25.00", count: 1}]
+        events: {thread_posted.approval: 2, reply_classified.approve: 2, document_checked.mismatch: 1,
+                 thread_posted.alert: 1, document_uploaded: 1,
+                 message_received: 3}                      # the correct PDF arrived twice and is stored once
+        outbox:
+          - {kind: request, channel: email, count: 1}
+          - {kind: follow_up, count: ">=1"}
+        uploads: [{filename: records_khan_riverside.pdf, folder_path: "Medical/Riverside Orthopedics/Records",
+                   count: 1}]
+      soft:
+        max_wakes: 10
+        within_days: 15
+
+  s3_beta_release_form:
+    title: "Firm B: release missing at intake, staff add it, Lakeside rejects and needs its form, client e-signs"
+    firm: firm_beta
+    client: beta_james_carter
+    provider: prov_lakeside
+    cms_task: {type: medical_records_request, title: "Request records from Lakeside Chiropractic",
+               inputs: {treatment_dates: [{start: 2026-10-12, end: 2026-11-02}]}}
+    staff:
+      - {on: question, nth: 1, after: 2h, reply: "Done, the signed HIPAA release is now on the matter."}
+    cms_rules:                               # the release reaches the matter before the staff answer
+      - {on: question, nth: 1, do: patch_matter,
+         set: {hipaa_release: {doc_ref: hipaa_release_carter.pdf, signed_at: 2026-12-21, expires_at: 2027-12-21}}}
+    provider_rules:
+      - {on: request, nth: 1, after: 1bd, do: email, subject: "Re: records request {ref}",
+         body: "We cannot accept a general authorization. Please have the patient sign our form LC-AUTH-1, attached, and send the request again with it.",
+         attach: [LC-AUTH-1.pdf]}
+      - {on: request, nth: 2, after: 3bd, do: email, subject: "Records {ref}",
+         body: "Thank you for the signed form. The records are attached.", attach: [records_carter_lakeside.pdf]}
+    client_rules:
+      - {on: signature_request, after: 1d, attach: [LC-AUTH-1-signed.pdf]}
+    expect:
+      hard:
+        status: submitted
+        outcome: {status: records_uploaded, gaps: []}
+        events: {thread_posted.question: 1, thread_posted.approval: 0, document_uploaded: 1}
+        forbid: [payment_made]
+        outbox:
+          - {kind: request, channel: email, count: 2}
+          - {kind: request, nth: 2, attachments_contain: ["LC-AUTH-1-signed"]}
+          - {kind: signature_request, channel: esign, count: 1}
+        uploads: [{folder_path: "Records > Medical > Lakeside Chiropractic", count: 1}]
+      soft:
+        provider: {required_form: LC-AUTH-1}
+        outbox:
+          - {kind: request, nth: 1, body_contains_any: ["2026-10-11", "October 11, 2026", "11 October 2026",
+                                                         "Oct 11, 2026", "10/11/2026"]}
+        max_wakes: 10
+        within_days: 15
+
+  s5_alpha_fax_no_reply:
+    title: "Firm A: an approved fax request to Northside, no answer and no reply until the 30-day cap"
+    firm: firm_alpha
+    client: alpha_daniel_okafor
+    provider: prov_northside
+    cms_task: {type: records_request, title: "Request records from Northside Imaging",
+               inputs: {treatment_dates: [{start: 2026-08-30, end: 2026-09-25}]}}
+    firm_overrides: {cadence: {follow_up_interval_business_days: 5}}
+    staff:
+      - {on: approval, nth: 1, after: 1h, reply: "Approved."}
+    expect:
+      hard:
+        status: submitted
+        outcome: {status: blocked}
+        events: {wake_started.deadline: 1, call_placed.answered: 0}
+        last_wake: deadline                  # no wake after the deadline wake
+        forbid: [payment_made, document_uploaded]
+        outbox: [{kind: request, channel: fax, count: 1}]
+        notes: ">=1"                         # the summary note on the matter
+      soft:
+        events: {call_placed: ">=1"}
+        outbox: [{kind: follow_up, channel: fax, count: ">=1"}]
+        max_wakes: 12

@@ -1,4 +1,8 @@
-"""Stub voice: answers a call from the scenario's scripted call rule, or not at all."""
+"""Stub voice: answers a call from the scenario's scripted call rule, or not at all.
+
+A script answers one call: it is deleted once read, and the stub world writes the next one when a later
+call rule applies. A repeated key (a call run again after a crash) returns the first call's outbox row.
+"""
 
 import json
 
@@ -31,6 +35,8 @@ class StubVoice:
         """
         script = await self.store.fetch_one("SELECT answer FROM call_scripts WHERE phone = ?", (phone,))
         answer = json.loads(script["answer"]) if script else None
+        if script is not None:
+            await self.store.execute("DELETE FROM call_scripts WHERE phone = ?", (phone,))
         lines = [f"Caller: {goal}"] + [f"Caller: {q}" for q in questions]
         if answer is None:
             lines.append("(no answer; voicemail full)")

@@ -1,6 +1,8 @@
 """The staff reply classifier: one structured-output call that reads a free-text approval reply.
 
-`with_structured_output(ReplyClassification).with_retry(stop_after_attempt=3)` on `CLASSIFIER_MODEL`. Code
+`with_structured_output(ReplyClassification, method="json_schema").with_retry(stop_after_attempt=3)` on
+`CLASSIFIER_MODEL`: native structured output, since Sonnet 5.5 refuses the forced tool call the default method
+uses (the SDK then falls back to an unforced call that can come back as text). Code
 validates the result against the action's allowed decisions; the model only reads the reply. Inputs go in tags
 and the instructions carry five examples (PROMPT-RULES C1 to C3).
 """
@@ -82,7 +84,7 @@ async def classify_reply(reply: str, action: ActionRequest) -> ReplyClassificati
         RuntimeError: when the model returns something other than a `ReplyClassification`.
     """
     model = chat_model(get_settings().classifier_model)
-    reader = model.with_structured_output(ReplyClassification).with_retry(stop_after_attempt=3)
+    reader = model.with_structured_output(ReplyClassification, method="json_schema").with_retry(stop_after_attempt=3)
     result = await reader.ainvoke([SystemMessage(INSTRUCTIONS), HumanMessage(_describe(reply, action))])
     if not isinstance(result, ReplyClassification):
         raise RuntimeError(

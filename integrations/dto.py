@@ -19,6 +19,9 @@ class OutboundMessage(StrictModel):
     body: str
     attachments: list[Attachment] = []
     thread_id: str | None = None
+    tag: str | None = None
+    """The message kind ("request", "follow_up"), passed to the provider as a tag for its logs and filters,
+    the way Postmark's Tag and SendGrid's categories work. The stub keeps it in the outbox for the stub world."""
 
 
 class ChannelReceipt(StrictModel):

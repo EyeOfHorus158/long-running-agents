@@ -131,6 +131,7 @@ async def _deliver(
         body=body,
         attachments=[Attachment(filename=name, content_b64=base64.b64encode(data).decode()) for name, data in files],
         thread_id=task.progress.get("email_thread_id") if channel == "email" else None,
+        tag=draft.kind,
     )
     bundle = get_integrations().bundle
     receipt = await (bundle.email if channel == "email" else bundle.fax).send(message, key)

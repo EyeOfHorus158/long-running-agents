@@ -12,7 +12,7 @@ from pathlib import Path
 import httpx
 from fastapi import FastAPI
 
-from integrations.scenarios import seed_cms
+from integrations.cms_seed import seed_cms
 from src.clients.base import HealthStatus, ManagedClient
 from src.clients.checkpointer import get_checkpointer
 from src.clients.clock import get_clock
