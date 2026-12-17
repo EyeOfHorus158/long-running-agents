@@ -85,6 +85,18 @@ async def set_wake(task_id: str, at: datetime | None, reason: WakeReason | None)
         raise KeyError(f"no task {task_id} to set a wake on")
 
 
+async def set_deadline(task_id: str, at: datetime | None) -> None:
+    """Replace the task's cap, as when a reopened task starts a fresh window; None removes it.
+
+    Args:
+        task_id: the task.
+        at: the new deadline, or None.
+    """
+    changed = await get_database().execute("UPDATE tasks SET deadline_at = ? WHERE id = ?", (to_db_time(at), task_id))
+    if not changed:
+        raise KeyError(f"no task {task_id} to set a deadline on")
+
+
 async def lease(task_id: str, now: datetime) -> datetime | None:
     """Push the wake to `now + WAKE_LEASE` while a wake runs, so a crash retries it later.
 

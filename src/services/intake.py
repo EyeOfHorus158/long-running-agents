@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from src.clients.clock import get_clock
 from src.clients.database import get_database
+from src.helpers.scheduler import deadline_from, merge_cadence
 from src.models.cms import CmsWebhook
 from src.models.events import CmsChanged, EventType
 from src.models.tasks import Task, TaskSeed, TaskStatus, WakeReason
@@ -163,6 +164,9 @@ async def sync_from_cms(task: Task) -> CmsChanged | None:
         if reopen:
             await tasks.set_status(task.id, TaskStatus.ACTIVE)
             await scheduler.set_wake(task.id, get_clock().now(), WakeReason.REOPENED)
+            firm, playbook = await get_firm(task.firm_id), get_playbook(task.playbook_id)
+            cadence = merge_cadence(playbook.config.cadence, firm.config.cadence)
+            await scheduler.set_deadline(task.id, deadline_from(get_clock().now(), cadence))
         await events.append(
             EventType.CMS_CHANGED,
             firm_id=task.firm_id,

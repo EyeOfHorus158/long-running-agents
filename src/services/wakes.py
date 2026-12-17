@@ -113,6 +113,7 @@ async def _finish(wake: Wake, ended: Ended, trace_id: str | None) -> WakeOutcome
             EventType.WAKE_FINISHED, firm_id=task.firm_id, task_id=task.id, direction="internal", payload=payload
         )
         await scheduler.reset_failures(task.id)
+        await events.rearm_after(task.id, wake.ctx.wake_id)
     try:
         await cms.post_digest(task, wake.ctx.wake_id, wake.parts.playbook)
     except IntegrationError:

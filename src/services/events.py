@@ -74,6 +74,15 @@ async def _arms(task_id: str, type: EventType, payload: dict[str, Any]) -> bool:
     return type == EventType.THREAD_REPLY or (type == EventType.CMS_CHANGED and payload.get("cms_status") == "closed")
 
 
+async def rearm_after(task_id: str, wake_id: str) -> None:
+    """Arm the wake again for an arming event stored while a wake ran: the wake ends by setting its own next
+    wake, which replaces the earlier arming, so a mid-wake email would otherwise wait for that timer."""
+    for event in await since(task_id, wake_id):
+        if event.status == "pending" and event.type in ARMING and await _arms(task_id, event.type, event.payload):
+            await scheduler.arm(task_id, get_clock().now(), WAKE_REASON.get(event.type, WakeReason.EVENT))
+            return
+
+
 async def get_event(event_id: str) -> Event | None:
     """Return one event by id, or None."""
     row = await get_database().fetch_one(f"SELECT {COLUMNS} FROM events WHERE id = ?", (event_id,))

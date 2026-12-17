@@ -9,11 +9,12 @@ import re
 
 from src.clients.database import get_database
 from src.helpers.messages import find_reference_code
+from src.models.documents import DocumentCheck
 from src.models.events import Event, EventStatus, EventType
 from src.models.firms import Firm
 from src.models.messages import InboundMessage
 from src.models.tasks import OPEN, Task
-from src.services import documents, events, replica, tasks
+from src.services import cms, documents, events, replica, tasks
 from src.services.firms import firm_for_address
 from src.services.providers import get_provider
 
@@ -69,7 +70,19 @@ async def ingest_inbound(msg: InboundMessage) -> Event:
     stored = event or await events.get_by_key(key)
     if stored is None:
         raise RuntimeError(f"message_received {key} was neither stored nor found")
+    if task is not None and task.status not in OPEN:
+        await _alert_late_records(task, [c for c in checks if c.kind == "records" and c.identity_match])
     return stored
+
+
+async def _alert_late_records(task: Task, records: list[DocumentCheck]) -> None:
+    """Tell the firm about matching records that reached an ended task: they are stored, not uploaded."""
+    for check in records:
+        text = (
+            f"{task.reference_code}: records ({check.filename}) arrived after this task ended ({task.status.value}). "
+            "They are stored but not uploaded; reopen the task in the CMS to have the agent upload them."
+        )
+        await cms.post_to_thread(task, "alert", text, f"late:{task.id}:{check.doc_id}")
 
 
 async def match_task(firm: Firm, msg: InboundMessage) -> tuple[str | None, str]:

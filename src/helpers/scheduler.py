@@ -59,6 +59,19 @@ def merge_cadence(cadence: Cadence, overrides: CadenceOverrides) -> Cadence:
     return cadence.model_copy(update=overrides.model_dump(exclude_none=True))
 
 
+def deadline_from(now: datetime, cadence: Cadence) -> datetime | None:
+    """Return the cap for a task started or reopened at `now`: `max_days` calendar days later, or None for no cap.
+
+    Args:
+        now: when the task starts or reopens.
+        cadence: the merged playbook and firm cadence.
+
+    Returns:
+        datetime | None: the deadline.
+    """
+    return now + timedelta(days=cadence.max_days) if cadence.max_days else None
+
+
 def clamp_wake(requested: datetime, now: datetime, cadence: Cadence, deadline: datetime | None) -> datetime:
     """Bound an agent-requested wake: at least `min_wait_hours` from now, never past the deadline.
 

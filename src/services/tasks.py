@@ -5,7 +5,7 @@ CMS intake and the freshness sync are `intake.py` (decision 69).
 
 import asyncio
 import json
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time
 from typing import Any
 
 import aiosqlite
@@ -17,7 +17,7 @@ from src.config.errors import GuardError
 from src.config.settings import get_settings
 from src.helpers.briefs import write_initial_briefs
 from src.helpers.ids import new_id, new_reference_code
-from src.helpers.scheduler import add_business_days, clamp_wake, merge_cadence
+from src.helpers.scheduler import add_business_days, clamp_wake, deadline_from, merge_cadence
 from src.models.events import EventType
 from src.models.tasks import ALLOWED_TRANSITIONS, Task, TaskContext, TaskSeed, TaskStatus, WakeReason
 from src.playbooks import get_playbook
@@ -47,7 +47,7 @@ async def create(seed: TaskSeed) -> Task:
     client = await replica.get_client((await replica.get_case(seed.case_id)).client_id)
     provider = await get_provider(seed.provider_id) if seed.provider_id else None
     now, task_id, code = get_clock().now(), new_id("tsk"), new_reference_code()
-    max_days = playbook.config.cadence.max_days
+    cadence = merge_cadence(playbook.config.cadence, (await get_firm(seed.firm_id)).config.cadence)
     label = f"{playbook.config.id} with {provider.name}" if provider else playbook.config.id
     await asyncio.to_thread(write_initial_briefs, get_settings().data_dir, client.id, client.name, task_id, label, code)
     db, stamp = get_database(), to_db_time(now)
@@ -56,7 +56,7 @@ async def create(seed: TaskSeed) -> Task:
             INSERT_TASK,
             (task_id, seed.firm_id, seed.case_id, seed.provider_id, seed.cms_task_id, playbook.config.id,
              playbook.config.version, code, to_json(inputs), seed.cms_version, stamp,
-             to_db_time(now + timedelta(days=max_days)) if max_days else None, stamp, stamp),
+             to_db_time(deadline_from(now, cadence)), stamp, stamp),
         )  # fmt: skip
         await scheduler.set_wake(task_id, now, WakeReason.INTAKE)
         created = {"cms_task_id": seed.cms_task_id, "playbook_id": seed.playbook_id, "reference_code": code}

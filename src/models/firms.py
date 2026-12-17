@@ -7,7 +7,7 @@ since models may not import the registry.
 import re
 from typing import Literal
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 
 from src.models.common import StrictModel
 
@@ -47,6 +47,8 @@ class CadenceOverrides(StrictModel):
 
     first_follow_up_business_days: int | None = None
     follow_up_interval_business_days: int | None = None
+    max_days: int | None = Field(default=None, ge=1)
+    """The task's cap in calendar days, such as 60 where the playbook says 30."""
 
 
 class FirmConfig(StrictModel):
