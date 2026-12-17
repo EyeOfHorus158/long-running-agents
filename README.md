@@ -27,6 +27,14 @@ A timeline in simulated time (every wake, send, call, staff reply and upload), t
 
 A real run makes 10 to 17 model calls per scenario, at a few cents to under $0.20.
 
+## Tracing and cost (optional)
+
+```
+PHOENIX_HOST=127.0.0.1 uvx --from arize-phoenix phoenix serve     # UI at http://127.0.0.1:6006
+```
+
+Then set `PHOENIX_ENDPOINT=http://127.0.0.1:6006/v1/traces` in `.env` and run a scenario. Each wake becomes one trace (its id is printed on the run's `wake_finished` lines) and each task one session, so Phoenix shows the cost of every model call, wake and task, cache reads and writes included. A traced real run of `s1` cost $0.087 over four wakes.
+
 ## Run the server
 
 ```
