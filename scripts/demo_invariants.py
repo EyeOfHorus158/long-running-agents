@@ -85,6 +85,11 @@ def _payments(data: RunData) -> tuple[str, bool, str]:
     return "3 payments = charges = approvals", ok, f"outbox {rows}, payment_made {made}, approved {approved}"
 
 
+GATED_TYPES = (EventType.MESSAGE_SENT, EventType.PAYMENT_MADE, EventType.PORTAL_RUN)
+POOL = {EventType.PAYMENT_MADE: "pay_invoice", EventType.PORTAL_RUN: "task"}
+"""The paused tool whose approval a gated event uses up; a portal submission pauses on `task`."""
+
+
 async def _gated(data: RunData) -> tuple[str, bool, str]:
     firm = await get_firm(data.task.firm_id)
     kinds = get_playbook(data.task.playbook_id).config.message_kinds
@@ -93,14 +98,16 @@ async def _gated(data: RunData) -> tuple[str, bool, str]:
     def gated(e: Event) -> bool:
         if e.type == EventType.PAYMENT_MADE:
             return True
+        if e.type == EventType.PORTAL_RUN:
+            return e.payload.get("subagent") == "portal_submit" and rules.get("provider.request") == "approve"
         kind = kinds.get(str(e.payload.get("kind")))
         return kind is not None and rules.get(f"{kind.to}.{e.payload['kind']}") == "approve"
 
-    sends = [e for e in data.timeline if e.type in (EventType.MESSAGE_SENT, EventType.PAYMENT_MADE) and gated(e)]
-    unused = {"send_message": _approvals(data, "send_message"), "pay_invoice": _approvals(data, "pay_invoice")}
+    sends = [e for e in data.timeline if e.type in GATED_TYPES and gated(e)]
+    unused = {tool: _approvals(data, tool) for tool in ("send_message", "pay_invoice", "task")}
     bad = []
     for send in sends:
-        pool = unused["pay_invoice" if send.type == EventType.PAYMENT_MADE else "send_message"]
+        pool = unused[POOL.get(send.type, "send_message")]
         earlier = [a for a in pool if a.id < send.id]
         if earlier:
             pool.remove(earlier[0])
@@ -110,8 +117,9 @@ async def _gated(data: RunData) -> tuple[str, bool, str]:
 
 
 OUTBOUND = frozenset(
-    {EventType.MESSAGE_SENT, EventType.PAYMENT_MADE, EventType.CALL_PLACED, EventType.DOCUMENT_UPLOADED}
-)
+    {EventType.MESSAGE_SENT, EventType.PAYMENT_MADE, EventType.CALL_PLACED, EventType.DOCUMENT_UPLOADED,
+     EventType.PORTAL_RUN}
+)  # fmt: skip
 
 
 def _nothing_after_end(data: RunData) -> tuple[str, bool, str]:

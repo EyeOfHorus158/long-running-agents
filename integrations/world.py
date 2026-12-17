@@ -101,7 +101,7 @@ class World:
 
     async def _occurrences(self) -> dict[str, list[Occurrence]]:
         binding = self._bound()
-        return await occurrences(self.store, binding.firm_id, binding.cms_task_id)
+        return await occurrences(self.store, binding.firm_id, binding.cms_task_id, binding.reference_code)
 
     async def _queue(self, found: dict[str, list[Occurrence]]) -> None:
         """Queue each rule once, when its trigger has happened `nth` times; call answers are scripted instead."""

@@ -130,6 +130,9 @@ def main() -> None:
     khan_visits = _days(9, [14, 21]) + _days(10, [5, 19])
     make_records_pdf(OUT_DIR / "records_khan_riverside.pdf", riverside, *KHAN, khan_visits)
     make_records_pdf(OUT_DIR / "records_khan_wrongdob.pdf", riverside, KHAN[0], date(1979, 7, 16), khan_visits)
+    make_records_pdf(
+        OUT_DIR / "records_khan_valley.pdf", "Valley Imaging Center", *KHAN, _days(9, [13]) + _days(10, [2])
+    )
     carter_visits = _days(10, [12, 19, 26]) + _days(11, [2])
     make_records_pdf(OUT_DIR / "records_carter_lakeside.pdf", lakeside, "Carter, James", CARTER[1], carter_visits)
     make_form_pdf(OUT_DIR / "LC-AUTH-1.pdf", "LC-AUTH-1", lakeside)

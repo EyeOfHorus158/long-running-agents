@@ -18,9 +18,10 @@ logger = logging.getLogger(__name__)
 
 Trigger = Literal[
     "approval", "question", "request", "follow_up", "signature_request", "call", "portal_submit", "portal_check",
-    "payment",
+    "portal_deliver", "payment",
 ]  # fmt: skip
-PORTAL_TRIGGERS = frozenset({"portal_submit", "portal_check"})
+UNWATCHED_TRIGGERS = frozenset({"portal_check"})
+"""Triggers the world cannot see: a status check on the mock portal leaves no row, so no rule can react to it."""
 AFTER = r"^\d+(h|d|bd)$"
 """A delay after the trigger: hours, calendar days or business days."""
 BOOL_TAG = "tag:yaml.org,2002:bool"
@@ -66,7 +67,8 @@ class CmsRule(StrictModel):
 class ProviderRule(StrictModel):
     """A scripted provider reaction: a message (`do`), or the answer to the nth call (`answer`).
 
-    Answer values such as "+3bd" or "+2d" become dates when the call is made. `since` names another provider
+    `do: portal_ready` makes the task's request on the mock portal ready, so a status check finds a Deliver
+    button. Answer values such as "+3bd" or "+2d" become dates when the call is made. `since` names another provider
     rule: only occurrences of the trigger at or after that rule's reaction was delivered count, so a reply can
     answer the follow-up the agent sent about it rather than any earlier one.
     """
@@ -76,7 +78,7 @@ class ProviderRule(StrictModel):
     since: str | None = None
     nth: int = Field(default=1, ge=1)
     after: str = Field(default="0h", pattern=AFTER)
-    do: Literal["email", "fax", "none"] | None = None
+    do: Literal["email", "fax", "portal_ready", "none"] | None = None
     subject: str | None = None
     body: str | None = None
     attach: list[str] = []
@@ -125,10 +127,10 @@ class Scenario(StrictModel):
     expect: ExpectBlock
 
     @model_validator(mode="after")
-    def _no_portal_yet(self) -> Self:
-        used = ({r.on for r in self.cms_rules} | {r.on for r in self.provider_rules}) & PORTAL_TRIGGERS
+    def _rules_valid(self) -> Self:
+        used = ({r.on for r in self.cms_rules} | {r.on for r in self.provider_rules}) & UNWATCHED_TRIGGERS
         if used:
-            raise ValueError(f"portal triggers {sorted(used)} need the mock portal (CP10)")
+            raise ValueError(f"no rule can react to {sorted(used)}: the mock portal records no status checks")
         names = [r.name for r in self.provider_rules if r.name]
         unknown = {r.since for r in self.provider_rules if r.since} - set(names)
         if len(names) != len(set(names)) or unknown:

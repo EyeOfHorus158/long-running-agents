@@ -45,6 +45,10 @@ DETAIL: dict[EventType, Callable[[dict[str, Any]], str]] = {
     EventType.DOCUMENT_UPLOADED: lambda p: f"{p['filename']} to {p['folder_path']}",
     EventType.PAYMENT_MADE: lambda p: f"{p['amount']} on {p['invoice_ref']}",
     EventType.CALL_PLACED: lambda p: f"{p['phone']}, {'answered' if p['answered'] else 'not answered'}",
+    EventType.PORTAL_RUN: lambda p: (
+        f"{p['subagent']} {'done' if p['succeeded'] else 'not done'}, status {p['request_status']}, "
+        f"confirmation {p['confirmation_number']}" + (f"; issues {p['issues']}" if p["issues"] else "")
+    ),
     EventType.TIMER_SET: lambda p: f"wake {str(p['at'])[:16]}: {_first_line(p.get('reason'), 80)}",
     EventType.CMS_CHANGED: lambda p: ", ".join(f"{c['resource']}.{c['field']}" for c in p["changes"]),
 }

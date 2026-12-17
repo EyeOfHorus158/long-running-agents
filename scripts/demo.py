@@ -5,7 +5,7 @@ overrides, creates the CMS task as staff would, binds the stub world to the new 
 `advance_to` towards each next due item (a wake or a world reaction), printing the timeline as it goes.
 `restart_at: [first_pause]` stops and starts every client at the first pause. Afterwards it checks the
 expect block and the six global invariants and prints PASS, FAIL or WARN per line. A run aborts after 3
-consecutive `wake_failed`.
+consecutive `wake_failed`. A portal scenario is skipped, not failed, when no browser starts.
 
 Run: `uv run python scripts/demo.py --scenario s1 [--keep]` (a full id, a prefix, or "all").
 """
@@ -33,7 +33,7 @@ from integrations.world import World, load_world  # noqa: E402
 from scripts.demo_data import CheckResult, collect  # noqa: E402
 from scripts.demo_expect import check_expect  # noqa: E402
 from scripts.demo_invariants import check_invariants  # noqa: E402
-from scripts.demo_setup import SEED, apply_overrides, intake  # noqa: E402
+from scripts.demo_setup import SEED, SkipScenario, apply_overrides, intake, portal_listener  # noqa: E402
 from scripts.demo_timeline import failure_streak, print_report, timeline_line  # noqa: E402
 from src.clients.clock import get_clock  # noqa: E402
 from src.config.settings import get_settings  # noqa: E402
@@ -81,6 +81,7 @@ async def run_scenario(scenario_id: str, scenario: Scenario, *, keep: bool) -> l
             async with (
                 app.router.lifespan_context(app),
                 httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://world.local") as http,
+                portal_listener(app, scenario),
             ):
                 world = await _start(run, http)
                 ended = await _drive(run, world, until_pause=not last)
@@ -168,7 +169,10 @@ async def _run_all(chosen: dict[str, Scenario], keep: bool) -> bool:
     ok = True
     for scenario_id, scenario in chosen.items():
         print(f"== {scenario_id}: {scenario.title}")
-        ok = print_report(scenario_id, await run_scenario(scenario_id, scenario, keep=keep)) and ok
+        try:
+            ok = print_report(scenario_id, await run_scenario(scenario_id, scenario, keep=keep)) and ok
+        except SkipScenario as skipped:
+            print(f"  SKIP {scenario_id}: {skipped}")
     return ok
 
 

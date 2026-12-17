@@ -1,8 +1,7 @@
 """Human-in-the-loop through the CMS thread: post the pause, read the reply, remind (PRD section 13.2).
 
-This service owns the pause: the post, `tasks.pause_event_id` and the reminder wakes. A reply's
-reading is stored as a pending `reply_classified` event before any resume, so a retried wake reuses
-it and never classifies again.
+This service owns the pause: the post, `tasks.pause_event_id` and the reminder wakes. A reply's reading is stored
+as a pending `reply_classified` event before any resume, so a retried wake reuses it and never classifies again.
 """
 
 from datetime import datetime
@@ -17,6 +16,7 @@ from src.helpers.messages import resolve_channel
 from src.helpers.scheduler import reminder_times
 from src.models.agents import RunState
 from src.models.events import ActionRequest, Event, EventType, ReplyClassification, ThreadPurpose
+from src.models.providers import Provider
 from src.models.tasks import Task, TaskStatus, WakeReason
 from src.playbooks import get_playbook
 from src.services import cms, events, replica, scheduler, tasks
@@ -64,8 +64,15 @@ async def _summary(task: Task, action: ActionRequest) -> str:
     if action.name == "pay_invoice":
         payee = provider.name if provider else "the provider"
         return f"Pay {args.get('amount')} to {payee} on invoice {args.get('invoice_ref')}. Note: {args.get('note')}"
+    if action.name == "task":
+        where = f"{provider.name}'s portal ({provider.portal_url})" if provider else "the provider's portal"
+        return f"Submit a records request on {where}. The portal agent receives:\n{args.get('description')}"
     if action.name != "send_message":
         return f"{action.name}: {args}"
+    return await _send_summary(task, args, provider)
+
+
+async def _send_summary(task: Task, args: dict[str, Any], provider: Provider | None) -> str:
     kind = get_playbook(task.playbook_id).config.message_kinds.get(str(args.get("kind")))
     case = await replica.get_case(task.case_id)
     requested = args.get("channel")

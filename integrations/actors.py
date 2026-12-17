@@ -62,6 +62,7 @@ async def deliver(
 
     Raises:
         IntegrationError: when a route refuses the delivery, naming the rule and the response.
+        ValueError: when a `portal_ready` rule finds no received portal request for the task.
     """
     firm, task = binding.firm_id, binding.cms_task_id
     if isinstance(rule, StaffRule):
@@ -71,6 +72,8 @@ async def deliver(
     elif isinstance(rule, ClientRule):
         message = await _signed(binding, rule_id, rule, now)
         await _call(http, rule_id, "POST", "/messages/inbound", message.model_dump(mode="json"))
+    elif rule.do == "portal_ready":
+        await _portal_ready(store, binding, rule_id)
     elif rule.do in ("email", "fax"):
         message = await _provider_message(binding, rule_id, rule, action.get("thread_id"), now)
         for _ in range(2 if rule.duplicate else 1):
@@ -112,6 +115,15 @@ async def _provider_message(
         attachments=await _attachments(binding.documents_dir, rule.attach),
         received_at=now,
     )
+
+
+async def _portal_ready(store: StubStore, binding: WorldBinding, rule_id: str) -> None:
+    """The provider finishes the task's portal request, so the next status check finds a Deliver button."""
+    changed = await store.execute(
+        "UPDATE portal_requests SET status = 'ready' WHERE ref = ? AND status = 'received'", (binding.reference_code,)
+    )
+    if not changed:
+        raise ValueError(f"rule {rule_id}: no received portal request carries {binding.reference_code}")
 
 
 async def _signed(binding: WorldBinding, rule_id: str, rule: ClientRule, now: datetime) -> InboundMessage:

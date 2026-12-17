@@ -100,7 +100,7 @@ At the end, the outcome is posted to the thread and noted on the matter.
 
 Built: the medical records flow end to end on a simulated clock, from CMS intake to upload, with a voice sub-agent, a scenario runner and tracing to Phoenix, which prices every model call per wake and per task. Four scenarios pass on the real model (staff edits with a restart mid-pause, a fee and a wrong-patient PDF, a provider's own form, a provider silent until the deadline), each checked against six invariants such as "every recipient comes from the directory or the CMS".
 
-Stubbed behind contracts shaped like the real APIs, so a real provider is one module and one registry line: two CMSs, email, fax, e-sign, voice and payments. Providers and staff are scripted per scenario. Not built yet: the staff UI and the portal sub-agent.
+Stubbed behind contracts shaped like the real APIs, so a real provider is one module and one registry line: two CMSs, email, fax, e-sign, voice and payments, plus a mock provider portal that a browser sub-agent drives in a real browser. Providers and staff are scripted per scenario. Not built yet: the staff UI.
 
 How the scenarios prove it:
 
@@ -143,4 +143,4 @@ Both items aim at taking a new firm live quickly and safely.
 - **Onboarding as config.** A firm's rules are already one config entry. Next is a validated onboarding flow for that entry (approval rules, capabilities, folders, cadence, provider mappings), and CMS adapters written purely as field maps, so supporting a new CMS means declaring its field names and status words. A Filevine or Litify adapter would prove the pattern against a real API.
 - **A go-live reliability gate.** The scenario runner already plays a firm's config against scripted providers and staff and checks the invariants. Next is running each scenario many times per firm config before go-live and reporting a pass rate, with an evaluation set for the reply classifier, so a firm goes live on measured behaviour.
 
-After that: the staff board, the portal sub-agent, client check-in as the second playbook, and production work: several workers on Postgres, approver roles, and HIPAA controls (a BAA, retention limits, access logs).
+After that: the staff board, client check-in as the second playbook, and production work: several workers on Postgres, approver roles, and HIPAA controls (a BAA, retention limits, access logs).

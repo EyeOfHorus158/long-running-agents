@@ -48,6 +48,8 @@ class Settings(BaseSettings):
     demo_scenario: str | None = None
     run_worker: bool = True
     browser_headless: bool = True
+    chrome_path: str | None = None
+    """The Chromium browser the portal sub-agents drive (Chrome, Edge or Brave); unset, Stagehand finds Chrome."""
 
     phoenix_endpoint: str | None = None
     phoenix_project: str = "hellocounsel-flow1"

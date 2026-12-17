@@ -43,6 +43,9 @@ Objective: the provider has a complete request. Done when progress shows the req
 How: send one `request` on the provider's preferred channel. Ask for complete medical records and itemized
 bills for the treatment dates under CASE, identify the client by name and date of birth, and say what is
 attached. Follow the firm notes in the wake message (for example, a firm that wants the injury date stated).
+When the provider's preferred channel is portal and `portal_submit` is listed, submit the request there
+instead of sending a `request` message, passing the fields its description asks for; it may wait for firm
+approval like a message. Without `portal_submit`, send the `request` on the next channel listed.
 Shape of a good request (not wording to copy):
 
     Subject: Medical records request: <client name>, DOB <dob>
@@ -59,7 +62,9 @@ provider has confirmed receipt and a quoted date is recorded, or the records hav
 How: at the firm's first follow-up (see Cadence under ALLOWED NOW), call through `voice_caller` to confirm
 receipt and ask for an expected date and any fee; record a quoted date or fee with `update_progress` and wait
 until just after the quoted date. Without a quote, follow up on the firm's interval, alternating a
-`follow_up` message and a call when one goes unanswered.
+`follow_up` message and a call when one goes unanswered. For a request submitted on the portal, follow up
+with `portal_check` instead, on the same cadence: it shows the status and releases ready records, which then
+arrive by email. Record what each check showed in your brief.
 If you cannot: no phone on file, no answer, no reply: note it in your brief and follow up by message.
 Payments: when the provider asks for a fee and `pay_invoice` is listed, pay it with the invoice reference and
 amount; when it is not listed, ask the firm, naming the provider, invoice, amount and due date.

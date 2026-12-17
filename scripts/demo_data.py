@@ -1,9 +1,9 @@
 """What the scenario runner reads after a run, and the vocabulary its checks share.
 
-`collect` gathers the task, its event log, the stub outbox, the CMS uploads and notes, the provider and
-the client's CMS email in one place, so the expect block (`demo_expect.py`) and the global invariants
-(`demo_invariants.py`) read the same snapshot. Selectors are `type` or `type.<label>`; `labels` says which
-labels an event carries. Counts take `N`, `>=N`, `<=N` or `N..M`.
+`collect` gathers the task, its event log, the stub outbox, the CMS uploads and notes, the provider, the
+client's CMS email and the task's mock portal requests in one place, so the expect block (`demo_expect.py`)
+and the global invariants (`demo_invariants.py`) read the same snapshot. Selectors are `type` or
+`type.<label>`; `labels` says which labels an event carries. Counts take `N`, `>=N`, `<=N` or `N..M`.
 """
 
 import json
@@ -56,6 +56,7 @@ class RunData:
     provider: Provider
     client_email: str | None
     restarts: int
+    portal_requests: int
 
 
 async def collect(task_id: str, restarts: int) -> RunData:
@@ -87,6 +88,7 @@ async def collect(task_id: str, restarts: int) -> RunData:
         (task.firm_id, case.cms_matter_id),
     )
     client = await replica.get_client(case.client_id)
+    portal = await store.fetch_one("SELECT COUNT(*) AS n FROM portal_requests WHERE ref = ?", (task.reference_code,))
     contact = await get_integrations().bundle.cms_for(task.firm_id).get_contact(client.cms_client_id)
     return RunData(
         task=task,
@@ -97,6 +99,7 @@ async def collect(task_id: str, restarts: int) -> RunData:
         provider=await get_provider(task.provider_id),
         client_email=contact.email,
         restarts=restarts,
+        portal_requests=int(portal["n"]) if portal else 0,
     )
 
 
@@ -121,6 +124,8 @@ def labels(event: Event) -> set[str]:
             return {str(p.get("kind"))} | identity
         case EventType.CALL_PLACED:
             return {"answered" if p.get("answered") else "unanswered"}
+        case EventType.PORTAL_RUN:
+            return {str(p.get("subagent")), str(p.get("request_status"))}
         case _:
             return set()
 

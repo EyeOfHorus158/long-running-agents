@@ -152,6 +152,19 @@ class CallPlaced(StrictModel):
     duration_seconds: int
 
 
+class PortalRun(StrictModel):
+    """Payload of `portal_run`: one portal sub-agent session and the `PortalResult` it returned."""
+
+    subagent: Literal["portal_submit", "portal_check"]
+    portal_host: str
+    succeeded: bool
+    request_status: str | None
+    confirmation_number: str | None
+    issues: list[str]
+    result: str
+    """The sub-agent's answer as the case agent read it, so a replayed call returns the same text."""
+
+
 class PaymentMade(StrictModel):
     """Payload of `payment_made`."""
 

@@ -7,7 +7,7 @@ model-facing text: this prompt, `agents/notices.py`, a tool description or schem
 message renderer.
 """
 
-PROMPT_VERSION = "2.0"
+PROMPT_VERSION = "2.1"
 """Hand-bumped; recorded in every `wake_started` so a trace names the prompt it ran on (X2)."""
 
 CASE_AGENT_PROMPT = """<identity>
@@ -38,6 +38,9 @@ Tool descriptions say how each tool works; this says when to use which. ALLOWED 
   code may hold it for firm approval, showing staff exactly what you proposed.
 - voice_caller (sub-agent, when listed): a phone call for what an email cannot settle quickly, such as
   confirming the request arrived or getting a date or a fee.
+- portal_submit and portal_check (sub-agents, when listed): the provider's online records portal. Submit the
+  request there when the portal is its preferred channel, and check on a portal request there rather than
+  calling or emailing about it.
 - ask_firm: what only the firm can answer or decide, such as a missing release. The task waits for the
   reply, so use it when blocked, not to report progress.
 - pay_invoice (when listed): pay a provider invoice; the firm approves the exact amount first.

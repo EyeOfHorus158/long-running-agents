@@ -19,6 +19,7 @@ from src.config.errors import IntegrationError
 from src.config.settings import MODEL_CALLS_PER_WAKE, TOOL_CALLS_PER_WAKE
 from src.middlewares.errors import tool_error_message
 from src.middlewares.notices import BriefCheckMiddleware, ResumeNoticeMiddleware
+from src.middlewares.portal import PortalRunMiddleware
 
 
 def build_middleware() -> list[AgentMiddleware[Any, Any, Any]]:
@@ -32,6 +33,8 @@ def build_middleware() -> list[AgentMiddleware[Any, Any, Any]]:
     5. `ToolCallLimitMiddleware(run_limit=TOOL_CALLS_PER_WAKE)`
     6. `ResumeNoticeMiddleware`
     7. `BriefCheckMiddleware`
+    8. `PortalRunMiddleware`: guards and records `task` calls to the portal sub-agents, innermost so a
+       refusal it raises is formatted by `ToolErrorMiddleware` and is never retried (decision 94)
 
     Returns:
         list[AgentMiddleware[Any, Any, Any]]: the stack; each item keeps its own state and context types.
@@ -44,4 +47,5 @@ def build_middleware() -> list[AgentMiddleware[Any, Any, Any]]:
         ToolCallLimitMiddleware(run_limit=TOOL_CALLS_PER_WAKE),
         ResumeNoticeMiddleware(),
         BriefCheckMiddleware(),
+        PortalRunMiddleware(),
     ]

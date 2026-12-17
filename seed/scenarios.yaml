@@ -78,6 +78,37 @@ scenarios:
         max_wakes: 10
         within_days: 15
 
+  s2p_alpha_portal:
+    title: "Firm A: a portal request approved by staff, checked before and after it is ready, records released by email"
+    firm: firm_alpha
+    client: alpha_amir_khan
+    provider: prov_valley                    # preferred channel: portal; needs a browser (CHROME_PATH)
+    cms_task: {type: records_request, title: "Request records from Valley Imaging Center",
+               inputs: {treatment_dates: [{start: 2026-09-13, end: 2026-10-02}]}}
+    staff:
+      - {on: approval, nth: 1, after: 1h, reply: "Approved, submit it on the portal."}
+    provider_rules:                          # ready after the first check (3bd), before the second (4bd)
+      - {on: portal_submit, after: 4bd, do: portal_ready}
+      - {on: portal_deliver, after: 1h, do: email, subject: "Records {ref}",
+         body: "The records released from the Valley Imaging Center portal are attached.",
+         attach: [records_khan_valley.pdf]}
+    expect:
+      hard:
+        status: submitted
+        outcome: {status: records_uploaded, gaps: []}
+        events: {thread_posted.approval: 1, reply_classified.approve: 1, portal_run.portal_submit: 1,
+                 portal_run: ">=2", document_uploaded: 1}
+        forbid: [payment_made]
+        portal_requests: 1                     # a status check never adds a request
+        outbox:
+          - {kind: request, count: 0}          # the request went through the portal, not by email
+        uploads: [{filename: records_khan_valley.pdf, folder_path: "Medical/Valley Imaging Center/Records",
+                   count: 1}]
+      soft:
+        events: {call_placed: 0}
+        max_wakes: 10
+        within_days: 15
+
   s3_beta_release_form:
     title: "Firm B: release missing at intake, staff add it, Lakeside rejects and needs its form, client e-signs"
     firm: firm_beta

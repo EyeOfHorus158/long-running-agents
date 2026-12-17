@@ -42,7 +42,8 @@ def _header(inputs: WakeInputs) -> str:
 def _provider(provider: Provider | None, firm_id: str) -> str:
     if provider is None:
         return "PROVIDER  none for this task"
-    channels = [c for c in ("email", "fax") if getattr(provider, c)]
+    present = {"email": provider.email, "fax": provider.fax, "portal": provider.portal_url}
+    channels = [c for c, value in present.items() if value]
     listed = ", ".join(f"{c} (preferred)" if c == provider.preferred_channel else c for c in channels)
     fee = provider.fee_policy
     fee_text = "none known"
@@ -52,8 +53,7 @@ def _provider(provider: Provider | None, firm_id: str) -> str:
     lines = [
         f"PROVIDER  {provider.name} ({provider.id})",
         f"Channels: {listed or 'none'}. Phone: {'on file' if provider.phone else 'none'}. "
-        f"Required form: {provider.required_form or 'none'}. Fee policy: {fee_text}. "
-        f"Portal: {'yes' if provider.portal_url else 'no'}.",
+        f"Required form: {provider.required_form or 'none'}. Fee policy: {fee_text}.",
     ]
     if notes:
         lines.append(f"Notes from this firm's tasks (latest {NOTES_SHOWN}):")

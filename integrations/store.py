@@ -37,7 +37,8 @@ CREATE TABLE IF NOT EXISTS call_scripts (phone TEXT PRIMARY KEY, answer TEXT NOT
 CREATE TABLE IF NOT EXISTS world_queue (id INTEGER PRIMARY KEY AUTOINCREMENT, due_at TEXT NOT NULL,
   action TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS portal_requests (id TEXT PRIMARY KEY, provider_id TEXT NOT NULL, ref TEXT,
-  patient_name TEXT, patient_dob TEXT, status TEXT NOT NULL, at TEXT NOT NULL);
+  patient_name TEXT, patient_dob TEXT, notes TEXT, status TEXT NOT NULL, confirmation TEXT NOT NULL,
+  at TEXT NOT NULL, delivered_at TEXT);
 """
 
 

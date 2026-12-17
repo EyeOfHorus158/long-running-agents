@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from src.config.settings import REMINDER_BUSINESS_DAYS
 from src.models.agents import RunState
-from src.models.events import CallPlaced, DocumentUploaded, Event, EventType, MessageSent, PaymentMade
+from src.models.events import CallPlaced, DocumentUploaded, Event, EventType, MessageSent, PaymentMade, PortalRun
 from src.models.tasks import Task, WakeAction, WakeKind, WakeReason
 
 
@@ -105,6 +105,14 @@ def _call_line(payload: dict[str, Any]) -> str:
     return f"Called {call.phone}: {'answered' if call.answered else 'no answer'}"
 
 
+def _portal_line(payload: dict[str, Any]) -> str:
+    run = PortalRun.model_validate(payload)
+    action = "Submitted the request on the portal" if run.subagent == "portal_submit" else "Checked the portal"
+    status = f"status {run.request_status}" if run.request_status else "no status shown"
+    confirmation = f", confirmation {run.confirmation_number}" if run.confirmation_number else ""
+    return f"{action}: {status}{confirmation}" if run.succeeded else f"{action}, not done: {'; '.join(run.issues)}"
+
+
 def _payment_line(payload: dict[str, Any]) -> str:
     pay = PaymentMade.model_validate(payload)
     return f"Paid {pay.amount} on invoice {pay.invoice_ref}"
@@ -118,6 +126,7 @@ def _upload_line(payload: dict[str, Any]) -> str:
 OUT_EVENT_LINES: dict[EventType, Callable[[dict[str, Any]], str]] = {
     EventType.MESSAGE_SENT: _message_line,
     EventType.CALL_PLACED: _call_line,
+    EventType.PORTAL_RUN: _portal_line,
     EventType.PAYMENT_MADE: _payment_line,
     EventType.DOCUMENT_UPLOADED: _upload_line,
 }

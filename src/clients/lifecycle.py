@@ -14,6 +14,7 @@ from fastapi import FastAPI
 
 from integrations.cms_seed import seed_cms
 from src.clients.base import HealthStatus, ManagedClient
+from src.clients.browser import get_browser
 from src.clients.checkpointer import get_checkpointer
 from src.clients.clock import get_clock
 from src.clients.database import get_database
@@ -47,6 +48,9 @@ async def start_clients(app: FastAPI) -> list[ManagedClient]:
         await checkpointer.startup()
         started.append(checkpointer)
         started.append(await _start_integrations(app))
+        browser = get_browser()
+        await browser.startup()
+        started.append(browser)
     except BaseException:
         await stop_clients(started)
         raise

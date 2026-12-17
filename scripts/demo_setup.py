@@ -1,14 +1,21 @@
-"""Setting up a scenario run: the firm overrides, the CMS task staff create, and the world's binding."""
+"""Setting up a scenario run: the firm overrides, the CMS task staff create, the world's binding, and for a
+portal scenario a real listener, because the browser cannot reach the in-process app (SPEC section 12)."""
 
 import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
+import uvicorn
+from fastapi import FastAPI
 
 from integrations.actors import WorldBinding
 from integrations.cms_seed import load_client
 from integrations.scenarios import Scenario
+from src.clients.browser import get_browser
 from src.clients.database import get_database
 from src.helpers.scheduler import add_business_days
 from src.models.cms import NewCmsTask
@@ -18,6 +25,42 @@ from src.services.firms import get_firm
 from src.services.providers import get_provider
 
 SEED = Path(__file__).resolve().parents[1] / "seed"
+
+
+class SkipScenario(Exception):
+    """The scenario needs something this machine lacks; the runner prints SKIP and goes on."""
+
+
+@asynccontextmanager
+async def portal_listener(app: FastAPI, scenario: Scenario) -> AsyncIterator[None]:
+    """Serve the running app on the provider's portal host and port while a portal scenario runs.
+
+    The lifespan is already running in process, so the listener serves requests only (`lifespan="off"`).
+
+    Raises:
+        SkipScenario: when the provider has a portal and no browser started.
+        RuntimeError: when the portal's port is taken.
+    """
+    url = (await get_provider(scenario.provider)).portal_url
+    if url is None:
+        yield
+        return
+    if not get_browser().ready:
+        raise SkipScenario("no browser found; set CHROME_PATH to Chrome, Edge or Brave to run the portal scenario")
+    parts = urlsplit(url)
+    config = uvicorn.Config(app, host=parts.hostname or "127.0.0.1", port=parts.port or 80, lifespan="off",
+                            log_level="warning")  # fmt: skip
+    server = uvicorn.Server(config)
+    serving = asyncio.create_task(server.serve())
+    while not server.started:
+        if serving.done():
+            raise RuntimeError(f"the mock portal could not listen on {parts.netloc}; is another server using it?")
+        await asyncio.sleep(0.05)
+    try:
+        yield
+    finally:
+        server.should_exit = True
+        await serving
 
 
 async def apply_overrides(scenario: Scenario) -> None:

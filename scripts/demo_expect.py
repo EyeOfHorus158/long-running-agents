@@ -129,6 +129,11 @@ def _provider(data: RunData, spec: dict[str, Any]) -> Lines:
     return lines
 
 
+def _portal_requests(data: RunData, spec: Any) -> Lines:
+    found = data.portal_requests
+    return [(f"portal requests {spec}", count_ok(found, spec), f"{found} requests on the mock portal")]
+
+
 def _wakes(data: RunData) -> list[str]:
     """Reasons of the counted wakes: `wake_started` whose reason is not `retry`."""
     reasons = [str(e.payload.get("reason")) for e in select(data.timeline, "wake_started")]
@@ -162,6 +167,7 @@ CHECKS: dict[str, Callable[[RunData, Any], Lines]] = {
     "payments": _payments,
     "notes": _notes,
     "provider": _provider,
+    "portal_requests": _portal_requests,
     "last_wake": _last_wake,
     "max_wakes": _max_wakes,
     "within_days": _within_days,
