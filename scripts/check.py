@@ -2,12 +2,14 @@
 
 Runs the import check, `ruff check`, `ruff format --check`, `mypy` (strict), `radon cc -n D` (which must
 print nothing), the 200-line cap on every Python file under `src`, `integrations` and `scripts`, and a parse of
-every SKILL.md frontmatter (decision 85: DeepAgents drops a skill with invalid frontmatter without an error).
-Prints PASS or FAIL per check, with the output of each failure, and exits non-zero on any failure.
+every SKILL.md frontmatter (decision 85: DeepAgents drops a skill with invalid frontmatter without an error),
+and a scan of `src/agents` for sub-agent specs without a `tools` key (decision 95: such a spec inherits every
+case-agent tool). Prints PASS or FAIL per check, with the output of each failure, and exits non-zero on any failure.
 
 Run from the repository root: `uv run python scripts/check.py`.
 """
 
+import ast
 import re
 import subprocess
 import sys
@@ -20,6 +22,7 @@ LINE_CAP = 200
 LINE_CAP_DIRS = ("src", "integrations", "scripts")
 SKILLS_DIR = REPO_ROOT / "skills"
 SKILL_NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+AGENTS_DIR = REPO_ROOT / "src" / "agents"
 
 COMMANDS: dict[str, list[str]] = {
     "import": ["uv", "run", "python", "-c", "import src.main, integrations.base"],
@@ -93,6 +96,24 @@ def skill_frontmatter_errors() -> list[str]:
     return errors
 
 
+def subagent_tools_errors() -> list[str]:
+    """List every sub-agent spec in `src/agents` that has no `tools` key.
+
+    A spec is a dict literal with a `system_prompt` key. DeepAgents gives a spec without `tools` every tool of
+    the main agent, so a browser sub-agent could call `submit_task` (decision 94); `tools: []` is how a spec
+    whose tools come from middleware says so.
+    """
+    errors = []
+    for path in sorted(AGENTS_DIR.glob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.Dict):
+                continue
+            keys = {k.value for k in node.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)}
+            if "system_prompt" in keys and "tools" not in keys:
+                errors.append(f"{path.relative_to(REPO_ROOT)}:{node.lineno}: sub-agent spec has no 'tools' key")
+    return errors
+
+
 def main() -> int:
     """Run every check and print a line per check.
 
@@ -116,6 +137,11 @@ def main() -> int:
     for line in bad_skills:
         print(f"  {line}")
     failures += bool(bad_skills)
+    open_specs = subagent_tools_errors()
+    print(f"{'PASS' if not open_specs else 'FAIL'}  sub-agent tools")
+    for line in open_specs:
+        print(f"  {line}")
+    failures += bool(open_specs)
     print(f"\n{'all checks passed' if not failures else f'{failures} check(s) failed'}")
     return 1 if failures else 0
 

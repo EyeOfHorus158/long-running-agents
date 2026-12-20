@@ -11,7 +11,9 @@ import logging
 from dataclasses import replace
 from datetime import datetime
 
+from langchain_core.callbacks import get_usage_metadata_callback
 from langchain_core.exceptions import ModelRefusalError
+from langchain_core.messages.ai import UsageMetadata
 
 from src.agents.case_agent import build_case_agent, run_state, thread_messages
 from src.agents.prompts import PROMPT_VERSION
@@ -41,7 +43,8 @@ async def run_wake(task_id: str) -> WakeOutcome:
     transaction: `wake_started`, the lease, `new` to `active`. 4. Dispatch: terminate, post the
     pause, resume on a reply, remind, continue, or invoke with the wake message. 5. After an agent
     run, post a new pause or set the default wake if the agent set none. 6. In one transaction:
-    events done, `wake_finished`, failures cleared; then the digest post.
+    events done, `wake_finished` (with the wake's tokens per model, decision 95), failures cleared; then the
+    digest post.
 
     Args:
         task_id: the due task.
@@ -64,10 +67,10 @@ async def run_wake(task_id: str) -> WakeOutcome:
         wake = Wake(
             parts, agent, state, action, pending, pause, replace(ctx, wake_id=wake_id, wake_reason=action.reason), prior
         )
-        with wake_span(task_id, wake_id, action.reason.value) as trace_id:
+        with wake_span(task_id, wake_id, action.reason.value) as trace_id, get_usage_metadata_callback() as usage:
             async with asyncio.timeout(WAKE_TIMEOUT_SECONDS):
                 ended = await DISPATCH[action.kind](wake)
-        return await _finish(wake, ended, trace_id)
+        return await _finish(wake, ended, trace_id, usage.usage_metadata)
     except ModelRefusalError as exc:
         return await _model_refused(task_id, action, exc, now)
     except Exception as exc:
@@ -94,7 +97,7 @@ async def _start(parts: WakeParts, action: WakeAction, now: datetime) -> tuple[s
     return started.id, prior
 
 
-async def _finish(wake: Wake, ended: Ended, trace_id: str | None) -> WakeOutcome:
+async def _finish(wake: Wake, ended: Ended, trace_id: str | None, usage: dict[str, UsageMetadata]) -> WakeOutcome:
     task = await tasks.get_task(wake.parts.task.id)
     mtime = await asyncio.to_thread(brief_mtime, get_settings().data_dir, wake.ctx.client_id, task.id)
     payload = {
@@ -106,6 +109,7 @@ async def _finish(wake: Wake, ended: Ended, trace_id: str | None) -> WakeOutcome
         "notice_added": wake.ctx.resume_notice is not None,
         "brief_updated": mtime != wake.ctx.brief_mtime,
         "agent_note": agent_note(await thread_messages(wake.agent, task.id), wake.ctx.wake_id),
+        "usage": {model: _tokens(used) for model, used in usage.items()},
     }
     async with get_database().transaction():
         await events.mark_done(wake.consumed)
@@ -124,6 +128,17 @@ async def _finish(wake: Wake, ended: Ended, trace_id: str | None) -> WakeOutcome
     return WakeOutcome(
         task_id=task.id, action=wake.action.kind, ended=ended, next_wake_at=task.next_wake_at, trace_id=trace_id
     )
+
+
+def _tokens(used: UsageMetadata) -> dict[str, int]:
+    """One model's tokens in this wake (case agent, sub-agents and classifier), so cost needs no tracing server."""
+    details = used.get("input_token_details") or {}
+    return {
+        "input": used["input_tokens"],
+        "output": used["output_tokens"],
+        "cache_read": details.get("cache_read") or 0,
+        "cache_write": details.get("cache_creation") or 0,
+    }
 
 
 async def _fail(task_id: str, action: WakeAction | None, exc: Exception, now: datetime) -> WakeOutcome:
